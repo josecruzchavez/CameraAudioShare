@@ -1,84 +1,230 @@
+import AppKit
+import ServiceManagement
+import SystemExtensions
 import SwiftUI
 
 @main
 struct ShareCameraAudioReceiverApp: App {
     @StateObject private var receiver = ReceiverModel()
+    @StateObject private var loginItem = LoginItemSettings()
+    @StateObject private var cameraExtension = CameraExtensionManager()
 
     var body: some Scene {
-        WindowGroup {
-            ReceiverView(receiver: receiver)
-                .frame(minWidth: 500, minHeight: 440)
+        MenuBarExtra("GDW-ShareCameraAudio", systemImage: "video") {
+            ReceiverView(
+                receiver: receiver,
+                loginItem: loginItem,
+                cameraExtension: cameraExtension
+            )
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+@MainActor
+private final class CameraExtensionManager: NSObject, ObservableObject, @preconcurrency OSSystemExtensionRequestDelegate {
+    @Published private(set) var status = "Cámara virtual pendiente de activar."
+    @Published private(set) var isRequesting = false
+
+    func activate() {
+        let request = OSSystemExtensionRequest.activationRequest(
+            forExtensionWithIdentifier: "com.gdw.sharecameraaudio.receiver.ShareCameraAudioCameraExtension",
+            queue: .main
+        )
+        request.delegate = self
+        isRequesting = true
+        status = "Solicitando activación de la cámara virtual..."
+        OSSystemExtensionManager.shared.submitRequest(request)
+    }
+
+    func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        status = "Autoriza la cámara virtual en Configuración del Sistema."
+    }
+
+    func request(
+        _ request: OSSystemExtensionRequest,
+        didFinishWithResult result: OSSystemExtensionRequest.Result
+    ) {
+        isRequesting = false
+        switch result {
+        case .completed:
+            status = "Cámara virtual activada."
+        case .willCompleteAfterReboot:
+            status = "Reinicia la Mac para terminar la activación."
+        @unknown default:
+            status = "La solicitud de activación terminó con un resultado desconocido."
+        }
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+        isRequesting = false
+        status = "No se pudo activar la cámara virtual: \(error.localizedDescription)"
+    }
+
+    func request(
+        _ request: OSSystemExtensionRequest,
+        actionForReplacingExtension existing: OSSystemExtensionProperties,
+        withExtension new: OSSystemExtensionProperties
+    ) -> OSSystemExtensionRequest.ReplacementAction {
+        .replace
+    }
+}
+
+@MainActor
+private final class LoginItemSettings: ObservableObject {
+    @Published private(set) var isEnabled = false
+    @Published private(set) var statusMessage: String?
+
+    init() {
+        refresh()
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            refresh()
+            if enabled && !isEnabled {
+                statusMessage = "macOS no registró la app como ítem de inicio de sesión."
+            } else if !enabled && isEnabled {
+                statusMessage = "macOS no pudo quitar la app de los ítems de inicio de sesión."
+            }
+        } catch {
+            refresh()
+            statusMessage = "No se pudo actualizar el inicio de sesión: \(error.localizedDescription)"
+        }
+    }
+
+    func refresh() {
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            isEnabled = true
+            statusMessage = nil
+        case .requiresApproval:
+            isEnabled = true
+            statusMessage = "Permite la app en Configuración del Sistema > General > Ítems de inicio."
+        case .notRegistered, .notFound:
+            isEnabled = false
+            statusMessage = nil
+        @unknown default:
+            isEnabled = false
+            statusMessage = "No se pudo determinar el estado de inicio de sesión."
         }
     }
 }
 
 private struct ReceiverView: View {
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject var receiver: ReceiverModel
+    @ObservedObject var loginItem: LoginItemSettings
+    @ObservedObject var cameraExtension: CameraExtensionManager
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("GDW-ShareCameraAudio")
-                .font(.largeTitle.bold())
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("GDW-ShareCameraAudio")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.plain)
+                .help("Cerrar panel")
+                Button {
+                    NSApplication.shared.terminate(nil)
+                } label: {
+                    Image(systemName: "power")
+                }
+                .buttonStyle(.plain)
+                .help("Salir")
+            }
 
-            Label("Receptor para macOS", systemImage: "video")
-                .font(.title3)
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(connectionColor)
+                    .frame(width: 9, height: 9)
+                Text(receiver.connectionState.title)
+                    .font(.subheadline)
+                Spacer()
+            }
 
-            Label(receiver.status, systemImage: "network")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if receiver.connectionState == .error {
+                Text(receiver.status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-            GroupBox("Vista previa recibida") {
-                VStack(spacing: 10) {
+            GroupBox("Vista previa") {
+                Group {
                     if let image = receiver.previewImage {
                         Image(nsImage: image)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(maxWidth: .infinity, maxHeight: 300)
                     } else {
-                        Image(systemName: "video")
-                            .font(.system(size: 44))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 160)
-                        Text("Esperando imagen de Windows")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        VStack(spacing: 8) {
+                            Image(systemName: "video")
+                                .font(.system(size: 36))
+                                .foregroundStyle(.secondary)
+                            Text("Esperando señal de Windows")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-
-                    HStack {
-                        Label("\(receiver.receivedVideoFrames) cuadros de video", systemImage: "video")
-                        Spacer()
-                        Label("\(receiver.receivedAudioPackets) bloques de audio", systemImage: "waveform")
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 4)
+                .frame(width: 320, height: 180)
+                .frame(maxWidth: .infinity)
             }
 
-            Divider()
-
-            GroupBox("Conexión desde Windows") {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("El emisor se detecta automáticamente. En el primer emparejamiento, confirma la PC en esta Mac y la Mac en Windows.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text("Ambos equipos deben estar en la misma red local.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 4)
+            HStack {
+                Label("Video: \(receiver.receivedVideoFrames)", systemImage: "video")
+                Spacer()
+                Label("Audio: \(receiver.receivedAudioPackets)", systemImage: "waveform")
             }
+            .font(.caption)
+            .foregroundStyle(.secondary)
 
-            Label("Cámara virtual: pendiente", systemImage: "camera")
-            Label("Micrófono virtual: pendiente", systemImage: "mic")
-
-            Text("El video se muestra aquí y el audio se recibe cifrado. Los dispositivos virtuales para usar la cámara y el micrófono en otras aplicaciones todavía están pendientes.")
-                .font(.footnote)
+            Text(receiver.cameraShareStatus)
+                .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            Button("Activar cámara virtual") {
+                cameraExtension.activate()
+            }
+            .disabled(cameraExtension.isRequesting)
+
+            Text(cameraExtension.status)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Toggle(
+                "Iniciar al iniciar sesión",
+                isOn: Binding(
+                    get: { loginItem.isEnabled },
+                    set: { loginItem.setEnabled($0) }
+                )
+            )
+            .font(.subheadline)
+            .onAppear {
+                loginItem.refresh()
+            }
+
+            if let statusMessage = loginItem.statusMessage {
+                Text(statusMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(28)
+        .frame(width: 360)
+        .padding(16)
         .alert(item: Binding(
             get: { receiver.pendingApproval },
             set: { if $0 == nil { receiver.rejectPendingDevice() } }
@@ -95,6 +241,21 @@ private struct ReceiverView: View {
                     receiver.rejectPendingDevice()
                 }
             )
+        }
+    }
+
+    private var connectionColor: Color {
+        switch receiver.connectionState {
+        case .waiting:
+            .secondary
+        case .connecting:
+            .orange
+        case .connected:
+            .blue
+        case .receiving:
+            .green
+        case .error:
+            .red
         }
     }
 }

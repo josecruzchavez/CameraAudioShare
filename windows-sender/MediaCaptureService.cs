@@ -25,6 +25,11 @@ internal sealed class MediaCaptureService : IDisposable
     private const int AudioBitsPerSample = 16;
     private const int AudioBufferMilliseconds = 20;
     private const int BlackFramesBeforeProfileSwitch = 90;
+    private const int VideoFrameWidth = 1920;
+    private const int VideoFrameHeight = 1080;
+    private const int VideoFrameRate = 60;
+    private static readonly TimeSpan VideoFrameInterval =
+        TimeSpan.FromSeconds(1d / VideoFrameRate);
     private readonly PairingClient? session;
     private readonly int? cameraIndex;
     private readonly string? cameraName;
@@ -208,9 +213,18 @@ internal sealed class MediaCaptureService : IDisposable
                                 $"La cámara no aceptó el formato {profile.Name} con {backend}; comprobando la señal.");
                         }
 
+                    capture.Set(VideoCaptureProperties.FrameWidth, VideoFrameWidth);
+                    capture.Set(VideoCaptureProperties.FrameHeight, VideoFrameHeight);
+                    capture.Set(VideoCaptureProperties.Fps, VideoFrameRate);
+                    var capturedWidth = (int)Math.Round(capture.Get(VideoCaptureProperties.FrameWidth));
+                    var capturedHeight = (int)Math.Round(capture.Get(VideoCaptureProperties.FrameHeight));
+                    var capturedFrameRate = (int)Math.Round(capture.Get(VideoCaptureProperties.Fps));
+                    var resolutionStatus = capturedWidth > 0 && capturedHeight > 0
+                        ? $"entrada {capturedWidth} × {capturedHeight} a {capturedFrameRate} fps; salida Full HD a 60 fps"
+                        : "entrada no reportada; salida Full HD a 60 fps";
                     SetVideoStatus(session is null
-                            ? $"Vista previa local mediante {backend} ({profile.Name})."
-                            : $"Capturando y enviando video mediante {backend} ({profile.Name}).");
+                            ? $"Vista previa local mediante {backend} ({profile.Name}, {resolutionStatus})."
+                            : $"Capturando y enviando video mediante {backend} ({profile.Name}, {resolutionStatus}).");
 
                     using var frame = new Mat();
                     using var resized = new Mat();
@@ -233,7 +247,7 @@ internal sealed class MediaCaptureService : IDisposable
                             break;
                         }
 
-                        Cv2.Resize(frame, resized, new OpenCvSharp.Size(640, 360));
+                        Cv2.Resize(frame, resized, new OpenCvSharp.Size(VideoFrameWidth, VideoFrameHeight));
                         var averageColor = Cv2.Mean(resized);
                         var isBlackFrame =
                             averageColor.Val0 < 3 && averageColor.Val1 < 3 && averageColor.Val2 < 3;
@@ -261,7 +275,7 @@ internal sealed class MediaCaptureService : IDisposable
                                 PreviewFrameAvailable?.Invoke(fallbackFrame);
                             }
                             await SendFrameAsync(VideoFrameType, fallbackFrame, cancellationToken);
-                            await Task.Delay(66, cancellationToken);
+                            await Task.Delay(VideoFrameInterval, cancellationToken);
                             continue;
                         }
                         else
@@ -289,7 +303,7 @@ internal sealed class MediaCaptureService : IDisposable
                             await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
                         }
 
-                        await Task.Delay(66, cancellationToken);
+                        await Task.Delay(VideoFrameInterval, cancellationToken);
                     }
                 }
             }
@@ -664,13 +678,13 @@ internal sealed class MediaCaptureService : IDisposable
     private static byte[] CreateFallbackFrame()
     {
         using var image = new Mat(
-            new OpenCvSharp.Size(640, 360),
+            new OpenCvSharp.Size(VideoFrameWidth, VideoFrameHeight),
             MatType.CV_8UC3,
             new Scalar(48, 48, 48));
         Cv2.PutText(
             image,
             "Sin señal de cámara",
-            new OpenCvSharp.Point(105, 190),
+            new OpenCvSharp.Point(705, 550),
             HersheyFonts.HersheySimplex,
             1.0,
             new Scalar(230, 230, 230),

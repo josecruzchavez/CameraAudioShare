@@ -13,11 +13,11 @@
 - Si no hay micrófono, se debe enviar silencio y reanudar automáticamente el
   audio al reconectarlo.
 
-La primera versión implementa la selección persistente, el área de notificación
-y la preferencia de inicio automático en Windows. Ambas aplicaciones pueden
-establecer un emparejamiento autenticado por LAN. La captura, el transporte de
-medios y los dispositivos virtuales todavía están pendientes, por lo que las
-dos respuestas de respaldo aún no funcionan de extremo a extremo.
+La implementación actual permite capturar y transmitir video y audio desde
+Windows, emparejar los equipos de forma autenticada y recibir los medios en
+macOS. El receptor de macOS vive en la barra de menús, puede registrarse para
+abrir al iniciar sesión y muestra la vista previa y los contadores de recepción.
+Todavía no publica una cámara ni un micrófono seleccionables por otras apps.
 
 ## Flujo
 
@@ -32,11 +32,14 @@ dos respuestas de respaldo aún no funcionan de extremo a extremo.
 
 - **Emisor Windows:** interfaz de selección, captura de cámara/micrófono,
   emparejamiento y transporte.
-- **Receptor macOS:** interfaz de conexión y estado, receptor de medios y
-  adaptadores de salida.
-- **Cámara virtual macOS:** extensión de cámara de CoreMediaIO.
-- **Micrófono virtual macOS:** controlador de audio Core Audio
-  (`AudioServerPlugIn`).
+- **Receptor macOS:** app residente de barra de menús, inicio de sesión
+  opcional, interfaz de estado y receptor de medios.
+- **Cámara virtual macOS:** target CoreMediaIO implementado para publicar los
+  cuadros compartidos por App Group; firma, activación y pruebas de integración
+  pendientes.
+- **Micrófono virtual macOS:** dispositivo de audio virtual mediante el
+  mecanismo de Audio Server Plug-in y DriverKit compatible con la versión de
+  macOS objetivo (pendiente).
 
 Los controladores de cámara y audio se mantienen aislados del transporte para
 que la recepción y las pruebas de red no dependan del ciclo de instalación de
@@ -60,8 +63,9 @@ la lista de emisores confiables se almacenan con permisos de usuario.
 El transporte de medios usa tramas TCP con longitud, tipo, secuencia y timestamp
 monotónico en microsegundos. Cada trama se cifra y autentica con AES-GCM y la
 clave de sesión; el encabezado también se autentica. El límite de trama es 8 MiB.
-El emisor envía video JPEG de 640 × 360 hasta 15 fps y audio PCM mono de 48 kHz,
-16 bits, en bloques de 20 ms. Si no está disponible la cámara se envía una
+El emisor solicita video JPEG de 1920 × 1080 a 60 fps y audio PCM mono de
+48 kHz, 16 bits, en bloques de 20 ms. Si la cámara no admite ese modo, usa el
+formato compatible más cercano. Si no está disponible la cámara se envía una
 imagen genérica; si no está disponible el micrófono se envía silencio. macOS
 valida la secuencia y el tag de autenticación, muestra el video y cuenta los
 bloques recibidos. La sincronización de reproducción A/V aún no está implementada.
@@ -71,13 +75,18 @@ aprobados. El emparejamiento no debe depender de exponer puertos a Internet.
 
 ## Etapas
 
-1. Crear las interfaces y validar que cada app se ejecute en su plataforma.
-2. Enumerar y seleccionar dispositivos de captura en Windows.
-3. Implementar el transporte cifrado de audio/video sobre la sesión emparejada.
-4. Recibir y previsualizar medios en macOS (la sincronización A/V sigue pendiente).
-5. Implementar y probar el dispositivo virtual de cámara.
-6. Implementar y probar el dispositivo virtual de audio.
-7. Firmar, autorizar, empaquetar y documentar la instalación en ambos equipos.
+1. Crear las interfaces y validar que cada app se ejecute en su plataforma
+   (completo).
+2. Enumerar y seleccionar dispositivos de captura en Windows (completo).
+3. Implementar el transporte cifrado de audio/video sobre la sesión emparejada
+   (completo).
+4. Recibir y previsualizar medios en macOS (completo; sincronización A/V
+   pendiente).
+5. Completar firma, autorización y pruebas de integración de la extensión
+   virtual de cámara CoreMediaIO.
+6. Implementar, firmar, autorizar y probar el dispositivo virtual de audio.
+7. Completar la integración de medios con ambos dispositivos, empaquetar y
+   documentar la instalación en ambos equipos.
 
 El requisito de dispositivos seleccionables en otras apps de macOS se considera
 completo solo al terminar las etapas 5 y 6.

@@ -13,6 +13,9 @@ namespace ShareCameraAudioSender;
 
 internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
 {
+    private const int VideoFrameWidth = 1920;
+    private const int VideoFrameHeight = 1080;
+    private const double VideoFrameRate = 60;
     private readonly MediaCapture capture;
     private readonly MediaFrameReader frameReader;
     private readonly SynchronizationContext? ownerContext;
@@ -110,6 +113,37 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
                 candidate.Info.SourceKind == MediaFrameSourceKind.Color)
                 ?? throw new InvalidOperationException(
                     $"Windows Media Capture no encontró una fuente de video para «{cameraName}».");
+
+            var supportedFormats = source.SupportedFormats;
+            var selectedFormat = supportedFormats
+                .Where(format =>
+                    format.VideoFormat.Width == VideoFrameWidth &&
+                    format.VideoFormat.Height == VideoFrameHeight)
+                .OrderBy(format => Math.Abs(GetFrameRate(format) - VideoFrameRate))
+                .ThenBy(GetFrameRate)
+                .FirstOrDefault()
+                ?? supportedFormats
+                    .Where(format =>
+                        format.VideoFormat.Width <= VideoFrameWidth &&
+                        format.VideoFormat.Height <= VideoFrameHeight)
+                    .OrderByDescending(format =>
+                        (long)format.VideoFormat.Width * format.VideoFormat.Height)
+                    .ThenBy(format => Math.Abs(GetFrameRate(format) - VideoFrameRate))
+                    .ThenBy(GetFrameRate)
+                    .FirstOrDefault()
+                ?? supportedFormats
+                    .Where(format =>
+                        format.VideoFormat.Width >= VideoFrameWidth &&
+                        format.VideoFormat.Height >= VideoFrameHeight)
+                    .OrderBy(format =>
+                        (long)format.VideoFormat.Width * format.VideoFormat.Height)
+                    .ThenBy(format => Math.Abs(GetFrameRate(format) - VideoFrameRate))
+                    .ThenBy(GetFrameRate)
+                    .FirstOrDefault();
+            if (selectedFormat is not null)
+            {
+                await source.SetFormatAsync(selectedFormat).AsTask(cancellationToken);
+            }
 
             frameReader = await capture.CreateFrameReaderAsync(
                 source,
@@ -217,7 +251,7 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
                 using var bgr = new Mat();
                 using var resized = new Mat();
                 Cv2.CvtColor(bgra, bgr, ColorConversionCodes.BGRA2BGR);
-                Cv2.Resize(bgr, resized, new OpenCvSharp.Size(640, 360));
+                Cv2.Resize(bgr, resized, new OpenCvSharp.Size(VideoFrameWidth, VideoFrameHeight));
                 if (!Cv2.ImEncode(".jpg", resized, out var jpegFrame))
                 {
                     throw new InvalidOperationException(
@@ -264,5 +298,13 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
             .Where(char.IsLetterOrDigit)
             .Select(char.ToUpperInvariant)
             .ToArray());
+    }
+
+    private static double GetFrameRate(MediaFrameFormat format)
+    {
+        var frameRate = format.FrameRate;
+        return frameRate.Denominator == 0
+            ? 0
+            : frameRate.Numerator / (double)frameRate.Denominator;
     }
 }

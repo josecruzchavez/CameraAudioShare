@@ -39,8 +39,9 @@ si aparece la anterior y deseas usar otra, rechaza esa solicitud para continuar
 la búsqueda.
 
 Al establecer la conexión segura, la captura y transmisión empiezan
-automáticamente. El video se envía como JPEG a 640 × 360 y hasta 15 cuadros por
-segundo; el audio se envía como PCM mono de 48 kHz y 16 bits. Si falta o se
+automáticamente. El video solicita 1920 × 1080 a 60 cuadros por segundo y se
+envía como JPEG; si la cámara no admite el modo, se selecciona el formato
+disponible más cercano. El audio se envía como PCM mono de 48 kHz y 16 bits. Si falta o se
 desconecta la cámara, se envía una imagen genérica; si falta el micrófono, se
 envía silencio. El receptor Mac muestra la vista previa y el estado de recepción.
 La captura intenta primero Windows Media Capture y luego abre el filtro

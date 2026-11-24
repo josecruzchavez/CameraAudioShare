@@ -20,11 +20,15 @@
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
     <key>NSLocalNetworkUsageDescription</key>
     <string>GDW-ShareCameraAudio busca y conecta con el emisor Windows en tu red local.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_gdwsharecam._tcp</string>
     </array>
+    <key>NSSystemExtensionUsageDescription</key>
+    <string>GDW-ShareCameraAudio instala una cámara virtual para usar el video recibido desde Windows en otras apps.</string>
 </dict>
 </plist>

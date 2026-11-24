@@ -10,8 +10,33 @@ struct PeerApproval: Identifiable {
     let fingerprint: String
 }
 
+enum ReceiverConnectionState {
+    case waiting
+    case connecting
+    case connected
+    case receiving
+    case error
+
+    var title: String {
+        switch self {
+        case .waiting:
+            "Sin conexión"
+        case .connecting:
+            "Conectando..."
+        case .connected:
+            "Conectado · esperando señal"
+        case .receiving:
+            "Recibiendo señal"
+        case .error:
+            "Error de conexión"
+        }
+    }
+}
+
 final class ReceiverModel: ObservableObject, @unchecked Sendable {
     @Published private(set) var status = "Iniciando receptor..."
+    @Published private(set) var connectionState = ReceiverConnectionState.waiting
+    @Published private(set) var cameraShareStatus = "Cámara virtual sin activar."
     @Published private(set) var pendingApproval: PeerApproval?
     @Published private(set) var previewImage: NSImage?
     @Published private(set) var receivedVideoFrames = 0
@@ -22,6 +47,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private let mediaTagLength = 16
 
     private let queue = DispatchQueue(label: "com.gdw.sharecameraaudio.receiver")
+    private let cameraFrameStore = CameraFrameStore()
     private let deviceName = Host.current().localizedName ?? "Mac"
     private var identityStore: ReceiverIdentityStore?
     private var listener: NWListener?
@@ -30,6 +56,9 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private var hasAuthenticatedConnection = false
     private var sessionKey: SymmetricKey?
     private var lastMediaSequence: UInt64 = 0
+    private var lastMediaFrameAt: Date?
+    private var hasMediaSignal = false
+    private var currentCameraShareStatus: String?
     private var hasReceivedVideoFrame = false
     private var hasReceivedAudioFrame = false
 
@@ -38,7 +67,10 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             identityStore = try ReceiverIdentityStore()
             startListener()
         } catch {
-            publish("No se pudo preparar la identidad segura del receptor: \(error.localizedDescription)")
+            publish(
+                "No se pudo preparar la identidad segura del receptor: \(error.localizedDescription)",
+                state: .error
+            )
         }
     }
 
@@ -66,11 +98,17 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             listener.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
-                    self?.publish("Receptor visible en la red local; buscando el emisor automáticamente.")
+                    self?.publish(
+                        "Receptor visible en la red local; buscando el emisor automáticamente.",
+                        state: .waiting
+                    )
                 case .failed(let error):
-                    self?.publish("No se pudo iniciar el receptor: \(error.localizedDescription)")
+                    self?.publish(
+                        "No se pudo iniciar el receptor: \(error.localizedDescription)",
+                        state: .error
+                    )
                 case .cancelled:
-                    self?.publish("El receptor está detenido.")
+                    self?.publish("El receptor está detenido.", state: .waiting)
                 default:
                     break
                 }
@@ -86,7 +124,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             }
             listener.start(queue: queue)
         } catch {
-            publish("No se pudo iniciar el receptor: \(error.localizedDescription)")
+            publish("No se pudo iniciar el receptor: \(error.localizedDescription)", state: .error)
         }
     }
 
@@ -99,6 +137,8 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         activeConnection = connection
         hasAuthenticatedConnection = false
         lastMediaSequence = 0
+        lastMediaFrameAt = nil
+        hasMediaSignal = false
         hasReceivedVideoFrame = false
         hasReceivedAudioFrame = false
         DispatchQueue.main.async {
@@ -106,7 +146,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             self.receivedVideoFrames = 0
             self.receivedAudioPackets = 0
         }
-        publish("Emisor detectado. Verificando su identidad...")
+        publish("Emisor detectado. Verificando su identidad...", state: .connecting)
 
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self, let connection else {
@@ -114,9 +154,17 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             }
             switch state {
             case .failed(let error):
-                self.close(connection, status: "La conexión falló: \(error.localizedDescription)")
+                self.close(
+                    connection,
+                    status: "La conexión falló: \(error.localizedDescription)",
+                    state: .error
+                )
             case .cancelled:
-                self.close(connection, status: "La conexión con Windows se cerró.")
+                self.close(
+                    connection,
+                    status: "La conexión con Windows se cerró.",
+                    state: .waiting
+                )
             default:
                 break
             }
@@ -325,7 +373,11 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
                         }
                         self.sessionKey = sessionKey
                         self.hasAuthenticatedConnection = true
-                        self.publish("Conexión segura. Esperando la transmisión de audio y video.")
+                        self.publish(
+                            "Conexión segura. Esperando la transmisión de audio y video.",
+                            state: .connected
+                        )
+                        self.monitorMediaSignal(on: connection)
                         self.receiveMedia(on: connection)
                     } catch {
                         self.close(
@@ -471,11 +523,22 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         )
         let payload = try AES.GCM.open(sealedBox, using: sessionKey, authenticating: header)
         lastMediaSequence = sequence
+        lastMediaFrameAt = Date()
+        if !hasMediaSignal {
+            hasMediaSignal = true
+            publish("Recibiendo señal de audio y video.", state: .receiving)
+        }
 
         switch frame[frame.startIndex] {
         case 1:
             guard let image = NSImage(data: payload) else {
                 throw ReceiverError.invalidVideoFrame
+            }
+            do {
+                try cameraFrameStore.write(payload)
+                publishCameraShareStatus("Video disponible para la cámara virtual.")
+            } catch {
+                publishCameraShareStatus("No se pudo compartir el video: \(error.localizedDescription)")
             }
             if !hasReceivedVideoFrame {
                 hasReceivedVideoFrame = true
@@ -519,7 +582,11 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         }
     }
 
-    private func close(_ connection: NWConnection, status: String) {
+    private func close(
+        _ connection: NWConnection,
+        status: String,
+        state: ReceiverConnectionState = .error
+    ) {
         guard activeConnection === connection else {
             return
         }
@@ -527,6 +594,8 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         hasAuthenticatedConnection = false
         sessionKey = nil
         lastMediaSequence = 0
+        lastMediaFrameAt = nil
+        hasMediaSignal = false
         hasReceivedVideoFrame = false
         hasReceivedAudioFrame = false
         pendingApprovalCompletion?(false)
@@ -539,12 +608,53 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             self.receivedVideoFrames = 0
             self.receivedAudioPackets = 0
         }
-        publish(status)
+        do {
+            try cameraFrameStore.clear()
+            publishCameraShareStatus("Sin señal para la cámara virtual.")
+        } catch {
+            publishCameraShareStatus("No se pudo limpiar el cuadro compartido: \(error.localizedDescription)")
+        }
+        publish(status, state: state)
     }
 
-    private func publish(_ value: String) {
+    private func publishCameraShareStatus(_ value: String) {
+        guard currentCameraShareStatus != value else { return }
+        currentCameraShareStatus = value
+        DispatchQueue.main.async {
+            self.cameraShareStatus = value
+        }
+    }
+
+    private func monitorMediaSignal(on connection: NWConnection) {
+        queue.asyncAfter(deadline: .now() + 1) { [weak self, weak connection] in
+            guard let self, let connection,
+                  self.activeConnection === connection,
+                  self.hasAuthenticatedConnection else {
+                return
+            }
+
+            let hasRecentSignal = self.lastMediaFrameAt.map {
+                Date().timeIntervalSince($0) <= 2
+            } ?? false
+            if hasRecentSignal != self.hasMediaSignal {
+                self.hasMediaSignal = hasRecentSignal
+                self.publish(
+                    hasRecentSignal
+                        ? "Recibiendo señal de audio y video."
+                        : "Conectado, esperando señal de audio y video.",
+                    state: hasRecentSignal ? .receiving : .connected
+                )
+            }
+            self.monitorMediaSignal(on: connection)
+        }
+    }
+
+    private func publish(_ value: String, state: ReceiverConnectionState? = nil) {
         DispatchQueue.main.async {
             self.status = value
+            if let state {
+                self.connectionState = state
+            }
         }
     }
 
