@@ -1,50 +1,35 @@
 import CoreMediaIO
 import Foundation
-import ImageIO
 import IOKit.audio
-import Security
 import os.log
 
 private let cameraWidth = 1920
 private let cameraHeight = 1080
 private let cameraFrameRate: Int32 = 60
-private let appGroupSuffix = "com.gdw.sharecameraaudio"
-private let latestFrameName = "LatestCameraFrame.jpg"
-
-private func sharedLatestFrameURL() -> URL? {
-    guard let task = SecTaskCreateFromSelf(nil) else { return nil }
-    let value = SecTaskCopyValueForEntitlement(
-        task,
-        "com.apple.security.application-groups" as CFString,
-        nil
-    )
-    guard let groups = value as? [String],
-          let group = groups.first(where: { $0.hasSuffix(appGroupSuffix) }),
-          let container = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: group
-          ) else {
-        return nil
-    }
-    return container.appendingPathComponent(latestFrameName)
-}
 
 private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
     private(set) var device: CMIOExtensionDevice!
     private var streamSource: CameraStreamSource!
+    private var streamSink: CameraStreamSink!
     private var streamCount = 0
+    private var sinkStarted = false
+    private var consumingSinkBuffer = false
+    private var sinkClient: CMIOExtensionClient?
+    private var latestPixelBuffer: CVPixelBuffer?
+    private let frameLock = NSLock()
     private var timer: DispatchSourceTimer?
+    private var consumeTimer: DispatchSourceTimer?
     private let timerQueue = DispatchQueue(label: "com.gdw.sharecameraaudio.camera", qos: .userInteractive)
-    private let frameURL = sharedLatestFrameURL()
     private var videoDescription: CMFormatDescription!
     private var bufferPool: CVPixelBufferPool!
     private let bufferAuxAttributes: NSDictionary = [
-        kCVPixelBufferPoolAllocationThresholdKey: 3
+        kCVPixelBufferPoolAllocationThresholdKey: 8
     ]
 
     override init() {
         super.init()
         device = CMIOExtensionDevice(
-            localizedName: "GDW-ShareCameraAudio Camera",
+            localizedName: "GDW Virtual Camera",
             deviceID: UUID(uuidString: "7E0420B0-AB15-4B47-AC24-71FD4A639F05")!,
             legacyDeviceID: nil,
             source: self
@@ -85,13 +70,20 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
             validFrameDurations: nil
         )
         streamSource = CameraStreamSource(
-            localizedName: "GDW-ShareCameraAudio Camera",
+            localizedName: "GDW Virtual Camera",
             streamID: UUID(uuidString: "3EA4BE49-9A08-4535-9CD6-8325425A13BA")!,
+            streamFormat: format,
+            device: device
+        )
+        streamSink = CameraStreamSink(
+            localizedName: "GDW Virtual Camera Input",
+            streamID: UUID(uuidString: "B8E4D2A1-5C63-4F90-8A17-6D0E9B4C2F31")!,
             streamFormat: format,
             device: device
         )
         do {
             try device.addStream(streamSource.stream)
+            try device.addStream(streamSink.stream)
         } catch {
             fatalError("Unable to add camera stream: \(error.localizedDescription)")
         }
@@ -137,23 +129,117 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
         timer = nil
     }
 
-    private func sendFrame() {
-        var pixelBuffer: CVPixelBuffer?
-        let result = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
-            kCFAllocatorDefault,
-            bufferPool,
-            bufferAuxAttributes,
-            &pixelBuffer
-        )
-        guard result == kCVReturnSuccess, let pixelBuffer else {
-            os_log(.error, "Could not allocate camera frame: %d", result)
+    func startStreamingSink(client: CMIOExtensionClient) {
+        sinkClient = client
+        sinkStarted = true
+        guard consumeTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: timerQueue)
+        timer.schedule(deadline: .now(), repeating: 1.0 / Double(cameraFrameRate * 2))
+        timer.setEventHandler { [weak self] in
+            self?.consumeSinkBuffer()
+        }
+        consumeTimer = timer
+        timer.resume()
+        os_log(.info, "Camera sink input started")
+    }
+
+    func stopStreamingSink() {
+        sinkStarted = false
+        sinkClient = nil
+        consumeTimer?.cancel()
+        consumeTimer = nil
+    }
+
+    private func consumeSinkBuffer() {
+        guard sinkStarted, !consumingSinkBuffer, let sinkClient else { return }
+        consumingSinkBuffer = true
+        streamSink.stream.consumeSampleBuffer(from: sinkClient) { [weak self] sampleBuffer, sequenceNumber, _, _, error in
+            guard let self else { return }
+            defer {
+                self.timerQueue.async {
+                    self.consumingSinkBuffer = false
+                }
+            }
+            if let error {
+                os_log(.error, "Camera sink consume failed: %{public}@", error.localizedDescription)
+                return
+            }
+            if let sampleBuffer {
+                self.storeLatestFrame(from: sampleBuffer)
+            }
+            let hostTime = CMClockGetTime(CMClockGetHostTimeClock())
+            self.streamSink.stream.notifyScheduledOutputChanged(
+                CMIOExtensionScheduledOutput(
+                    sequenceNumber: sequenceNumber,
+                    hostTimeInNanoseconds: UInt64(hostTime.seconds * Double(NSEC_PER_SEC))
+                )
+            )
+        }
+    }
+
+    private func storeLatestFrame(from sampleBuffer: CMSampleBuffer) {
+        guard let sourceBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        var destination: CVPixelBuffer?
+        let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, bufferPool, &destination)
+        guard status == kCVReturnSuccess, let destination else {
+            os_log(.error, "Could not copy camera sink frame: %d", status)
             return
         }
+        guard CVPixelBufferLockBaseAddress(sourceBuffer, .readOnly) == kCVReturnSuccess,
+              CVPixelBufferLockBaseAddress(destination, []) == kCVReturnSuccess else {
+            return
+        }
+        defer {
+            CVPixelBufferUnlockBaseAddress(sourceBuffer, .readOnly)
+            CVPixelBufferUnlockBaseAddress(destination, [])
+        }
+        guard let sourceAddress = CVPixelBufferGetBaseAddress(sourceBuffer),
+              let destinationAddress = CVPixelBufferGetBaseAddress(destination) else {
+            return
+        }
+        let rows = min(CVPixelBufferGetHeight(sourceBuffer), CVPixelBufferGetHeight(destination))
+        let sourceStride = CVPixelBufferGetBytesPerRow(sourceBuffer)
+        let destinationStride = CVPixelBufferGetBytesPerRow(destination)
+        let rowBytes = min(sourceStride, destinationStride)
+        for row in 0..<rows {
+            memcpy(
+                destinationAddress.advanced(by: row * destinationStride),
+                sourceAddress.advanced(by: row * sourceStride),
+                rowBytes
+            )
+        }
+        frameLock.lock()
+        latestPixelBuffer = destination
+        frameLock.unlock()
+    }
 
-        renderLatestFrame(into: pixelBuffer)
+    private func sendFrame() {
+        frameLock.lock()
+        let currentFrame = latestPixelBuffer
+        frameLock.unlock()
+
+        var pixelBuffer: CVPixelBuffer?
+        if let currentFrame {
+            pixelBuffer = currentFrame
+        } else {
+            let result = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
+                kCFAllocatorDefault,
+                bufferPool,
+                bufferAuxAttributes,
+                &pixelBuffer
+            )
+            guard result == kCVReturnSuccess, let pixelBuffer else {
+                os_log(.error, "Could not allocate camera frame: %d", result)
+                return
+            }
+            renderPlaceholder(into: pixelBuffer)
+        }
+        guard let pixelBuffer else { return }
         let timestamp = CMClockGetTime(CMClockGetHostTimeClock())
         var timing = CMSampleTimingInfo()
+        timing.duration = CMTime(value: 1, timescale: cameraFrameRate)
         timing.presentationTimeStamp = timestamp
+        timing.decodeTimeStamp = .invalid
         var sampleBuffer: CMSampleBuffer?
         let sampleResult = CMSampleBufferCreateForImageBuffer(
             allocator: kCFAllocatorDefault,
@@ -176,7 +262,7 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
         )
     }
 
-    private func renderLatestFrame(into pixelBuffer: CVPixelBuffer) {
+    private func renderPlaceholder(into pixelBuffer: CVPixelBuffer) {
         guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else { return }
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
         guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer),
@@ -188,24 +274,12 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
                 bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue
-                    | CGImageAlphaInfo.premultipliedFirst.rawValue
+                    | CGImageAlphaInfo.noneSkipFirst.rawValue
               ) else {
             return
         }
-
-        let bounds = CGRect(x: 0, y: 0, width: cameraWidth, height: cameraHeight)
-        context.setFillColor(CGColor(gray: 0.05, alpha: 1))
-        context.fill(bounds)
-        guard let frameURL,
-              let attributes = try? FileManager.default.attributesOfItem(atPath: frameURL.path),
-              let modifiedAt = attributes[.modificationDate] as? Date,
-              Date().timeIntervalSince(modifiedAt) <= 2,
-              let data = try? Data(contentsOf: frameURL),
-              let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
-            return
-        }
-        context.draw(image, in: bounds)
+        context.setFillColor(CGColor(red: 0.04, green: 0.16, blue: 0.32, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: cameraWidth, height: cameraHeight))
     }
 }
 
@@ -272,6 +346,89 @@ private final class CameraStreamSource: NSObject, CMIOExtensionStreamSource {
             throw CameraExtensionError.invalidDeviceSource
         }
         source.stopStreaming()
+    }
+}
+
+private final class CameraStreamSink: NSObject, CMIOExtensionStreamSource {
+    private(set) var stream: CMIOExtensionStream!
+    let device: CMIOExtensionDevice
+    private let streamFormat: CMIOExtensionStreamFormat
+    private var activeFormatIndex = 0
+    private var client: CMIOExtensionClient?
+
+    init(
+        localizedName: String,
+        streamID: UUID,
+        streamFormat: CMIOExtensionStreamFormat,
+        device: CMIOExtensionDevice
+    ) {
+        self.device = device
+        self.streamFormat = streamFormat
+        super.init()
+        stream = CMIOExtensionStream(
+            localizedName: localizedName,
+            streamID: streamID,
+            direction: .sink,
+            clockType: .hostTime,
+            source: self
+        )
+    }
+
+    var formats: [CMIOExtensionStreamFormat] { [streamFormat] }
+
+    var availableProperties: Set<CMIOExtensionProperty> {
+        [
+            .streamActiveFormatIndex,
+            .streamFrameDuration,
+            .streamSinkBufferQueueSize,
+            .streamSinkBuffersRequiredForStartup
+        ]
+    }
+
+    func streamProperties(
+        forProperties properties: Set<CMIOExtensionProperty>
+    ) throws -> CMIOExtensionStreamProperties {
+        let result = CMIOExtensionStreamProperties(dictionary: [:])
+        if properties.contains(.streamActiveFormatIndex) {
+            result.activeFormatIndex = activeFormatIndex
+        }
+        if properties.contains(.streamFrameDuration) {
+            result.frameDuration = CMTime(value: 1, timescale: cameraFrameRate)
+        }
+        if properties.contains(.streamSinkBufferQueueSize) {
+            result.sinkBufferQueueSize = 2
+        }
+        if properties.contains(.streamSinkBuffersRequiredForStartup) {
+            result.sinkBuffersRequiredForStartup = 1
+        }
+        return result
+    }
+
+    func setStreamProperties(_ streamProperties: CMIOExtensionStreamProperties) throws {
+        if let index = streamProperties.activeFormatIndex, index == 0 {
+            activeFormatIndex = index
+        }
+    }
+
+    func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool {
+        self.client = client
+        return true
+    }
+
+    func startStream() throws {
+        guard let source = device.source as? CameraDeviceSource else {
+            throw CameraExtensionError.invalidDeviceSource
+        }
+        if let client {
+            source.startStreamingSink(client: client)
+        }
+    }
+
+    func stopStream() throws {
+        guard let source = device.source as? CameraDeviceSource else {
+            throw CameraExtensionError.invalidDeviceSource
+        }
+        source.stopStreamingSink()
     }
 }
 

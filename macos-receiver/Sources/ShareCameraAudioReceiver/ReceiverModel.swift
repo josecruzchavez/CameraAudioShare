@@ -52,7 +52,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private let videoFrameRateWindow: TimeInterval = 1
 
     private let queue = DispatchQueue(label: "com.gdw.sharecameraaudio.receiver")
-    private let cameraFrameStore = CameraFrameStore()
+    private let cameraSinkPublisher = CameraSinkPublisher()
     private let deviceName = Host.current().localizedName ?? "Mac"
     private var identityStore: ReceiverIdentityStore?
     private var listener: NWListener?
@@ -86,6 +86,10 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
 
     func rejectPendingDevice() {
         resolvePendingApproval(approved: false)
+    }
+
+    func setCameraImageReflection(horizontal: Bool, vertical: Bool) {
+        cameraSinkPublisher.setImageReflection(horizontal: horizontal, vertical: vertical)
     }
 
     private func startListener() {
@@ -555,10 +559,10 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             recentVideoFrameTimestamps.append(now)
             let framesPerSecond = updateVideoFramesPerSecond(at: now)
             do {
-                try cameraFrameStore.write(payload)
-                publishCameraShareStatus("Video disponible para la cámara virtual.")
+                try cameraSinkPublisher.submit(cgImage)
+                publishCameraShareStatus("Video enviado a la cámara virtual.")
             } catch {
-                publishCameraShareStatus("No se pudo compartir el video: \(error.localizedDescription)")
+                publishCameraShareStatus("No se pudo enviar el video a la cámara virtual: \(error.localizedDescription)")
             }
             if !hasReceivedVideoFrame {
                 hasReceivedVideoFrame = true
@@ -635,12 +639,8 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             self.receivedVideoFramesPerSecond = 0
             self.receivedAudioPackets = 0
         }
-        do {
-            try cameraFrameStore.clear()
-            publishCameraShareStatus("Sin señal para la cámara virtual.")
-        } catch {
-            publishCameraShareStatus("No se pudo limpiar el cuadro compartido: \(error.localizedDescription)")
-        }
+        cameraSinkPublisher.stop()
+        publishCameraShareStatus("Sin señal para la cámara virtual.")
         publish(status, state: state)
     }
 

@@ -1,5 +1,5 @@
 import Foundation
-import Security
+import os.log
 
 final class CameraFrameStore {
     private let frameURL = CameraFrameStore.resolveFrameURL()
@@ -8,11 +8,24 @@ final class CameraFrameStore {
         guard let frameURL else {
             throw CameraFrameStoreError.appGroupUnavailable
         }
-        try FileManager.default.createDirectory(
-            at: frameURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try frame.write(to: frameURL, options: .atomic)
+        do {
+            try FileManager.default.createDirectory(
+                at: frameURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try frame.write(to: frameURL, options: .atomic)
+        } catch {
+            let nsError = error as NSError
+            os_log(
+                .error,
+                "Camera frame write failed at %{public}@: %{public}@ (%{public}@ %ld)",
+                frameURL.path,
+                error.localizedDescription,
+                nsError.domain,
+                nsError.code
+            )
+            throw error
+        }
     }
 
     func clear() throws {
@@ -25,18 +38,14 @@ final class CameraFrameStore {
     }
 
     private static func resolveFrameURL() -> URL? {
-        guard let task = SecTaskCreateFromSelf(nil),
-              let value = SecTaskCopyValueForEntitlement(
-                task,
-                "com.apple.security.application-groups" as CFString,
-                nil
-              ) as? [String],
-              let group = value.first(where: { $0.hasSuffix("com.gdw.sharecameraaudio") }),
-              let container = FileManager.default.containerURL(
-                forSecurityApplicationGroupIdentifier: group
-              ) else {
+        let group = "J7VGT92T67.com.gdw.sharecameraaudio"
+        guard let container = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: group
+        ) else {
+            os_log(.error, "Camera frame store could not resolve App Group %{public}@", group)
             return nil
         }
+        os_log(.info, "Camera frame store uses App Group %{public}@", group)
         return container.appendingPathComponent("LatestCameraFrame.jpg")
     }
 }

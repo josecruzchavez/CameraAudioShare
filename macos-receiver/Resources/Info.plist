@@ -28,6 +28,10 @@
     <array>
         <string>_gdwsharecam._tcp</string>
     </array>
+    <key>NSCameraUsageDescription</key>
+    <string>GDW-ShareCameraAudio entrega el video recibido a su cámara virtual para que otras apps puedan usarlo.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>GDW-ShareCameraAudio entrega el audio recibido a su micrófono virtual para que otras apps puedan usarlo.</string>
     <key>NSSystemExtensionUsageDescription</key>
     <string>GDW-ShareCameraAudio instala una cámara virtual para usar el video recibido desde Windows en otras apps.</string>
 </dict>

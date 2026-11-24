@@ -8,6 +8,7 @@ CAMERA_PROJECT="ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtension
 CAMERA_DERIVED_DATA="build/CameraExtensionDerivedData"
 CAMERA_SCHEME="ShareCameraAudioSystemExtensions"
 HOST_ENTITLEMENTS="ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtensions.entitlements"
+HOST_PROVISIONING_PROFILE="${HOST_PROVISIONING_PROFILE:-$HOME/Library/MobileDevice/Provisioning Profiles/GDW_ShareCameraAudio_Receiver_Developer_ID.provisionprofile}"
 CAMERA_EXTENSION_ID="com.gdw.sharecameraaudio.receiver.ShareCameraAudioCameraExtension"
 SIGNING_MODE="${SIGNING_MODE:-development}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-GDWShareCameraAudio}"
@@ -114,6 +115,11 @@ if [ -n "$SIGNING_TEAM" ]; then
         "$HOST_ENTITLEMENTS" > "$HOST_SIGNING_ENTITLEMENTS"
     codesign --verify --strict "$CAMERA_EXTENSION_PATH"
     if [ "$SIGNING_MODE" = "developer-id" ]; then
+        if [ ! -f "$HOST_PROVISIONING_PROFILE" ]; then
+            printf 'Host provisioning profile not found: %s\n' "$HOST_PROVISIONING_PROFILE" >&2
+            exit 1
+        fi
+        cp "$HOST_PROVISIONING_PROFILE" "$APP_DIR/Contents/embedded.provisionprofile"
         codesign \
             --force \
             --timestamp \

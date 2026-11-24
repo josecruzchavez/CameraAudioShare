@@ -1,19 +1,16 @@
 import AppKit
-import ServiceManagement
 import SystemExtensions
 import SwiftUI
 
 @main
 struct ShareCameraAudioReceiverApp: App {
     @StateObject private var receiver = ReceiverModel()
-    @StateObject private var loginItem = LoginItemSettings()
     @StateObject private var cameraExtension = CameraExtensionManager()
 
     var body: some Scene {
         MenuBarExtra("GDW-ShareCameraAudio", systemImage: "video") {
             ReceiverView(
                 receiver: receiver,
-                loginItem: loginItem,
                 cameraExtension: cameraExtension
             )
         }
@@ -25,8 +22,11 @@ struct ShareCameraAudioReceiverApp: App {
 private final class CameraExtensionManager: NSObject, ObservableObject, @preconcurrency OSSystemExtensionRequestDelegate {
     @Published private(set) var status = "Cámara virtual pendiente de activar."
     @Published private(set) var isRequesting = false
+    private var hasAttemptedActivation = false
 
     func activate() {
+        guard !isRequesting, !hasAttemptedActivation else { return }
+        hasAttemptedActivation = true
         let applicationDirectory = Bundle.main.bundleURL
             .deletingLastPathComponent()
             .resolvingSymlinksInPath()
@@ -80,81 +80,15 @@ private final class CameraExtensionManager: NSObject, ObservableObject, @preconc
     }
 }
 
-@MainActor
-private final class LoginItemSettings: ObservableObject {
-    @Published private(set) var isEnabled = false
-    @Published private(set) var statusMessage: String?
-
-    init() {
-        refresh()
-    }
-
-    func setEnabled(_ enabled: Bool) {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            refresh()
-            if enabled && !isEnabled {
-                statusMessage = "macOS no registró la app como ítem de inicio de sesión."
-            } else if !enabled && isEnabled {
-                statusMessage = "macOS no pudo quitar la app de los ítems de inicio de sesión."
-            }
-        } catch {
-            refresh()
-            statusMessage = "No se pudo actualizar el inicio de sesión: \(error.localizedDescription)"
-        }
-    }
-
-    func refresh() {
-        switch SMAppService.mainApp.status {
-        case .enabled:
-            isEnabled = true
-            statusMessage = nil
-        case .requiresApproval:
-            isEnabled = true
-            statusMessage = "Permite la app en Configuración del Sistema > General > Ítems de inicio."
-        case .notRegistered, .notFound:
-            isEnabled = false
-            statusMessage = nil
-        @unknown default:
-            isEnabled = false
-            statusMessage = "No se pudo determinar el estado de inicio de sesión."
-        }
-    }
-}
-
 private struct ReceiverView: View {
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject var receiver: ReceiverModel
-    @ObservedObject var loginItem: LoginItemSettings
     @ObservedObject var cameraExtension: CameraExtensionManager
     @AppStorage("showCameraPreview") private var isPreviewVisible = true
+    @AppStorage("cameraMirrorHorizontally") private var mirrorHorizontally = false
+    @AppStorage("cameraMirrorVertically") private var mirrorVertically = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("GDW-ShareCameraAudio")
-                    .font(.headline)
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(.plain)
-                .help("Cerrar panel")
-                Button {
-                    NSApplication.shared.terminate(nil)
-                } label: {
-                    Image(systemName: "power")
-                }
-                .buttonStyle(.plain)
-                .help("Salir")
-            }
-
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Circle()
                     .fill(connectionColor)
@@ -171,92 +105,124 @@ private struct ReceiverView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Toggle("Mostrar vista previa", isOn: $isPreviewVisible)
-                .font(.subheadline)
-
-            if isPreviewVisible {
-                GroupBox("Vista previa") {
-                    Group {
-                        if let image = receiver.previewImage {
-                            Image(nsImage: image)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                        } else {
-                            VStack(spacing: 8) {
-                                Image(systemName: "video")
-                                    .font(.system(size: 36))
-                                    .foregroundStyle(.secondary)
-                                Text("Esperando señal de Windows")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+            Button {
+                isPreviewVisible.toggle()
+            } label: {
+                ZStack {
+                    if isPreviewVisible, let image = receiver.previewImage {
+                        Image(nsImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .scaleEffect(x: mirrorHorizontally ? -1 : 1, y: mirrorVertically ? -1 : 1)
+                    } else {
+                        VStack(spacing: 8) {
+                            Image(systemName: isPreviewVisible ? "video" : "video.slash")
+                                .font(.system(size: 30))
+                            Text(isPreviewVisible ? "Esperando señal de Windows" : "Vista previa apagada")
+                                .font(.caption)
                         }
+                        .foregroundStyle(.secondary)
                     }
-                    .frame(width: 320, height: 180)
-                    .frame(maxWidth: .infinity)
                 }
-            } else {
-                Text("Vista previa oculta; la recepción de medios continúa activa.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 157.5)
+                .background(Color.black.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
             }
-
-            HStack {
-                Label("Video: \(receiver.receivedVideoFrames)", systemImage: "video")
-                Spacer()
-                Label("Audio: \(receiver.receivedAudioPackets)", systemImage: "waveform")
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+            .help("Haz clic para encender o apagar la vista previa")
 
             HStack {
                 Text(
                     receiver.receivedVideoWidth > 0
-                        ? "Resolución: \(receiver.receivedVideoWidth) × \(receiver.receivedVideoHeight) px"
-                        : "Resolución: —"
+                        ? "Dimensiones: \(receiver.receivedVideoWidth) × \(receiver.receivedVideoHeight) px"
+                        : "Dimensiones: —"
                 )
                 Spacer()
                 Text("FPS: \(receiver.receivedVideoFramesPerSecond, specifier: "%.1f")")
             }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                Label("\(receiver.receivedVideoFrames)", systemImage: "video")
+                Spacer()
+                Label("\(receiver.receivedAudioPackets)", systemImage: "waveform")
+            }
             .font(.caption2)
             .foregroundStyle(.secondary)
 
-            Text(receiver.cameraShareStatus)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button("Activar cámara virtual") {
-                cameraExtension.activate()
-            }
-            .disabled(cameraExtension.isRequesting)
-
-            Text(cameraExtension.status)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Toggle(
-                "Iniciar al iniciar sesión",
-                isOn: Binding(
-                    get: { loginItem.isEnabled },
-                    set: { loginItem.setEnabled($0) }
-                )
-            )
-            .font(.subheadline)
-            .onAppear {
-                loginItem.refresh()
+            Menu {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Reflejar horizontalmente", isOn: $mirrorHorizontally)
+                    Toggle("Reflejar verticalmente", isOn: $mirrorVertically)
+                }
+            } label: {
+                menuLabel("Configuración de cámara")
             }
 
-            if let statusMessage = loginItem.statusMessage {
-                Text(statusMessage)
-                    .font(.footnote)
+            Menu {
+                Button("GDW Virtual Camera") {}
+                    .disabled(true)
+                Button(cameraExtension.status) {}
+                    .disabled(true)
+                Button(receiver.cameraShareStatus) {}
+                    .disabled(true)
+                Divider()
+                Button {
+                        cameraExtension.activate()
+                    } label: {
+                        Label(
+                            cameraExtension.isRequesting ? "Activando…" : "Activar cámara",
+                            systemImage: "video.badge.checkmark"
+                        )
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(cameraExtension.isRequesting)
+            } label: {
+                menuLabel("Administración de cámara")
+            }
+
+            VStack(spacing: 5) {
+                Button {
+                    NSApplication.shared.terminate(nil)
+                } label: {
+                    Label("Cerrar la aplicación", systemImage: "power")
+                        .font(.caption.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+
+                Text("Al cerrar, se detendrán la cámara y el micrófono virtuales.")
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
             }
+            .frame(maxWidth: .infinity)
+
         }
-        .frame(width: 360)
-        .padding(16)
+        .frame(width: 300)
+        .padding(10)
+        .transaction { transaction in
+            transaction.animation = nil
+        }
+        .onAppear {
+            applyCameraImageReflection()
+            cameraExtension.activate()
+        }
+        .onChange(of: mirrorHorizontally) { _ in
+            applyCameraImageReflection()
+        }
+        .onChange(of: mirrorVertically) { _ in
+            applyCameraImageReflection()
+        }
         .alert(item: Binding(
             get: { receiver.pendingApproval },
             set: { if $0 == nil { receiver.rejectPendingDevice() } }
@@ -289,5 +255,22 @@ private struct ReceiverView: View {
         case .error:
             .red
         }
+    }
+
+    private func applyCameraImageReflection() {
+        receiver.setCameraImageReflection(
+            horizontal: mirrorHorizontally,
+            vertical: mirrorVertically
+        )
+    }
+
+    private func menuLabel(_ title: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+        }
+        .font(.caption)
+        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }

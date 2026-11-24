@@ -1,0 +1,359 @@
+import AVFoundation
+import CoreMedia
+import CoreMediaIO
+import CoreMediaIO.CMIOSampleBuffer
+import CoreVideo
+import Foundation
+import os.log
+
+final class CameraSinkPublisher {
+    private let deviceUID = "7E0420B0-AB15-4B47-AC24-71FD4A639F05"
+    private let width = 1920
+    private let height = 1080
+    private let workQueue = DispatchQueue(label: "com.gdw.sharecameraaudio.camera-sink")
+    private var mirrorHorizontally = false
+    private var mirrorVertically = false
+    private var deviceID: CMIODeviceID = 0
+    private var streamID: CMIOStreamID = 0
+    private var bufferQueue: CMSimpleQueue?
+    private var started = false
+    private var sequence: Int64 = 0
+    private var formatDescription: CMVideoFormatDescription?
+    private var pixelBufferPool: CVPixelBufferPool?
+
+    func setImageReflection(horizontal: Bool, vertical: Bool) {
+        workQueue.sync {
+            mirrorHorizontally = horizontal
+            mirrorVertically = vertical
+        }
+    }
+
+    func submit(_ image: CGImage) throws {
+        try ensureCameraAccess()
+        try workQueue.sync {
+            try ensureStarted()
+            try enqueue(image)
+        }
+    }
+
+    func stop() {
+        workQueue.sync {
+            guard started else { return }
+            CMIODeviceStopStream(deviceID, streamID)
+            started = false
+            bufferQueue = nil
+            deviceID = 0
+            streamID = 0
+        }
+    }
+
+    private func ensureStarted() throws {
+        if started, bufferQueue != nil {
+            return
+        }
+        let device = try findDevice()
+        let stream = try findSinkStream(on: device)
+        try prepareBuffers()
+        var queue: Unmanaged<CMSimpleQueue>?
+        let queueStatus = CMIOStreamCopyBufferQueue(
+            stream,
+            { _, _, _ in },
+            nil,
+            &queue
+        )
+        guard queueStatus == noErr, let queue else {
+            throw CameraSinkError.bufferQueueUnavailable(queueStatus)
+        }
+        let bufferQueue = queue.takeRetainedValue()
+        let startStatus = CMIODeviceStartStream(device, stream)
+        guard startStatus == noErr else {
+            throw CameraSinkError.streamStartFailed(startStatus)
+        }
+        deviceID = device
+        streamID = stream
+        self.bufferQueue = bufferQueue
+        started = true
+        os_log(.info, "Camera sink stream started for device %{public}@", deviceUID)
+    }
+
+    private func prepareBuffers() throws {
+        if formatDescription != nil, pixelBufferPool != nil {
+            return
+        }
+        var description: CMVideoFormatDescription?
+        let formatStatus = CMVideoFormatDescriptionCreate(
+            allocator: kCFAllocatorDefault,
+            codecType: kCVPixelFormatType_32BGRA,
+            width: Int32(width),
+            height: Int32(height),
+            extensions: nil,
+            formatDescriptionOut: &description
+        )
+        guard formatStatus == noErr, let description else {
+            throw CameraSinkError.bufferCreationFailed(formatStatus)
+        }
+        let attributes: NSDictionary = [
+            kCVPixelBufferWidthKey: width,
+            kCVPixelBufferHeightKey: height,
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as NSDictionary
+        ]
+        var pool: CVPixelBufferPool?
+        let poolStatus = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes, &pool)
+        guard poolStatus == kCVReturnSuccess, let pool else {
+            throw CameraSinkError.bufferCreationFailed(poolStatus)
+        }
+        formatDescription = description
+        pixelBufferPool = pool
+    }
+
+    private func enqueue(_ image: CGImage) throws {
+        guard let bufferQueue, let formatDescription, let pixelBufferPool else {
+            throw CameraSinkError.notStarted
+        }
+        var pixelBuffer: CVPixelBuffer?
+        let bufferStatus = CVPixelBufferPoolCreatePixelBuffer(
+            kCFAllocatorDefault,
+            pixelBufferPool,
+            &pixelBuffer
+        )
+        guard bufferStatus == kCVReturnSuccess, let pixelBuffer else {
+            throw CameraSinkError.bufferCreationFailed(bufferStatus)
+        }
+        try draw(image, into: pixelBuffer)
+
+        sequence += 1
+        let timestamp = CMClockGetTime(CMClockGetHostTimeClock())
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 60),
+            presentationTimeStamp: timestamp,
+            decodeTimeStamp: .invalid
+        )
+        var sampleBuffer: CMSampleBuffer?
+        let sampleStatus = CMSampleBufferCreateForImageBuffer(
+            allocator: kCFAllocatorDefault,
+            imageBuffer: pixelBuffer,
+            dataReady: true,
+            makeDataReadyCallback: nil,
+            refcon: nil,
+            formatDescription: formatDescription,
+            sampleTiming: &timing,
+            sampleBufferOut: &sampleBuffer
+        )
+        guard sampleStatus == noErr, let sampleBuffer else {
+            throw CameraSinkError.sampleBufferFailed(sampleStatus)
+        }
+        var sequenceNumber = sequence
+        let sequenceValue = CFNumberCreate(kCFAllocatorDefault, .sInt64Type, &sequenceNumber)
+        CMSetAttachment(
+            sampleBuffer,
+            key: "com.apple.cmio.buffer_attachment.sequence_number" as CFString,
+            value: sequenceValue,
+            attachmentMode: kCMAttachmentMode_ShouldPropagate
+        )
+
+        let capacity = CMSimpleQueueGetCapacity(bufferQueue)
+        while capacity > 0, CMSimpleQueueGetCount(bufferQueue) >= capacity - 1 {
+            if let dropped = CMSimpleQueueDequeue(bufferQueue) {
+                Unmanaged<CMSampleBuffer>.fromOpaque(dropped).release()
+            } else {
+                break
+            }
+        }
+        let element = Unmanaged.passRetained(sampleBuffer).toOpaque()
+        let enqueueStatus = CMSimpleQueueEnqueue(bufferQueue, element: element)
+        guard enqueueStatus == noErr else {
+            Unmanaged<CMSampleBuffer>.fromOpaque(element).release()
+            throw CameraSinkError.enqueueFailed(enqueueStatus)
+        }
+    }
+
+    private func draw(_ image: CGImage, into pixelBuffer: CVPixelBuffer) throws {
+        let lockStatus = CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        guard lockStatus == kCVReturnSuccess else {
+            throw CameraSinkError.bufferCreationFailed(lockStatus)
+        }
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer),
+              let context = CGContext(
+                data: baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue
+                    | CGBitmapInfo.byteOrder32Little.rawValue
+              ) else {
+            throw CameraSinkError.bufferCreationFailed(kCVReturnError)
+        }
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(bounds)
+        context.interpolationQuality = .medium
+        if mirrorHorizontally {
+            context.translateBy(x: CGFloat(width), y: 0)
+            context.scaleBy(x: -1, y: 1)
+        }
+        if mirrorVertically {
+            context.translateBy(x: 0, y: CGFloat(height))
+            context.scaleBy(x: 1, y: -1)
+        }
+        context.draw(image, in: bounds)
+    }
+
+    private func findDevice() throws -> CMIODeviceID {
+        let devices = try objectIDs(
+            of: CMIOObjectID(kCMIOObjectSystemObject),
+            selector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices)
+        )
+        if let match = devices.first(where: { device in
+            stringProperty(device, selector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceUID))?
+                .caseInsensitiveCompare(deviceUID) == .orderedSame
+        }) {
+            return match
+        }
+        if let match = devices.first(where: { device in
+            stringProperty(device, selector: CMIOObjectPropertySelector(kCMIOObjectPropertyName)) == "GDW Virtual Camera"
+        }) {
+            return match
+        }
+        throw CameraSinkError.deviceUnavailable
+    }
+
+    private func findSinkStream(on device: CMIODeviceID) throws -> CMIOStreamID {
+        let streams = try objectIDs(
+            of: device,
+            selector: CMIOObjectPropertySelector(kCMIODevicePropertyStreams)
+        )
+        // Direction 0 is the output/sink stream. Direction 1 is the input Zoom reads.
+        if let sink = streams.first(where: { stream in
+            integerProperty(stream, selector: CMIOObjectPropertySelector(kCMIOStreamPropertyDirection)) == 0
+        }) {
+            return sink
+        }
+        throw CameraSinkError.sinkUnavailable
+    }
+
+    private func ensureCameraAccess() throws {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            return
+        case .notDetermined:
+            let box = CameraAccessBox()
+            let semaphore = DispatchSemaphore(value: 0)
+            AVCaptureDevice.requestAccess(for: .video) { allowed in
+                box.granted = allowed
+                semaphore.signal()
+            }
+            semaphore.wait()
+            guard box.granted else { throw CameraSinkError.cameraPermissionDenied }
+        case .denied, .restricted:
+            throw CameraSinkError.cameraPermissionDenied
+        @unknown default:
+            throw CameraSinkError.cameraPermissionDenied
+        }
+    }
+
+    private func objectIDs(
+        of objectID: CMIOObjectID,
+        selector: CMIOObjectPropertySelector
+    ) throws -> [CMIOObjectID] {
+        var address = propertyAddress(selector)
+        var size: UInt32 = 0
+        let sizeStatus = CMIOObjectGetPropertyDataSize(objectID, &address, 0, nil, &size)
+        guard sizeStatus == noErr, size >= UInt32(MemoryLayout<CMIOObjectID>.size) else {
+            throw CameraSinkError.propertyFailed(selector, sizeStatus)
+        }
+        let count = Int(size) / MemoryLayout<CMIOObjectID>.size
+        var identifiers = [CMIOObjectID](repeating: 0, count: count)
+        var used = size
+        let status = identifiers.withUnsafeMutableBytes { raw in
+            CMIOObjectGetPropertyData(objectID, &address, 0, nil, size, &used, raw.baseAddress!)
+        }
+        guard status == noErr else {
+            throw CameraSinkError.propertyFailed(selector, status)
+        }
+        return identifiers
+    }
+
+    private func stringProperty(
+        _ objectID: CMIOObjectID,
+        selector: CMIOObjectPropertySelector
+    ) -> String? {
+        var address = propertyAddress(selector)
+        var dataSize: UInt32 = 0
+        guard CMIOObjectGetPropertyDataSize(objectID, &address, 0, nil, &dataSize) == noErr,
+              dataSize > 0 else {
+            return nil
+        }
+        var value: Unmanaged<CFString>?
+        var used = dataSize
+        let status = withUnsafeMutablePointer(to: &value) { pointer in
+            CMIOObjectGetPropertyData(objectID, &address, 0, nil, dataSize, &used, pointer)
+        }
+        guard status == noErr, let value else { return nil }
+        return value.takeRetainedValue() as String
+    }
+
+    private func integerProperty(
+        _ objectID: CMIOObjectID,
+        selector: CMIOObjectPropertySelector
+    ) -> UInt32 {
+        var address = propertyAddress(selector)
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        let status = CMIOObjectGetPropertyData(objectID, &address, 0, nil, size, &size, &value)
+        return status == noErr ? value : 0
+    }
+
+    private func propertyAddress(_ selector: CMIOObjectPropertySelector) -> CMIOObjectPropertyAddress {
+        CMIOObjectPropertyAddress(
+            mSelector: selector,
+            mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+            mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain)
+        )
+    }
+}
+
+private final class CameraAccessBox: @unchecked Sendable {
+    var granted = false
+}
+
+private enum CameraSinkError: LocalizedError {
+    case deviceUnavailable
+    case cameraPermissionDenied
+    case sinkUnavailable
+    case notStarted
+    case streamStartFailed(OSStatus)
+    case bufferQueueUnavailable(OSStatus)
+    case bufferCreationFailed(OSStatus)
+    case sampleBufferFailed(OSStatus)
+    case enqueueFailed(OSStatus)
+    case propertyFailed(CMIOObjectPropertySelector, OSStatus)
+
+    var errorDescription: String? {
+        switch self {
+        case .deviceUnavailable:
+            "GDW Virtual Camera todavía no está publicada. Activa la extensión y vuelve a intentarlo."
+        case .cameraPermissionDenied:
+            "GDW necesita permiso de cámara para enviar el video. Actívalo en Ajustes del Sistema > Privacidad y seguridad > Cámara."
+        case .sinkUnavailable:
+            "La cámara virtual no tiene el canal de entrada de video."
+        case .notStarted:
+            "El canal de la cámara virtual no está iniciado."
+        case .streamStartFailed(let status):
+            "No se pudo iniciar el canal de la cámara virtual (\(status))."
+        case .bufferQueueUnavailable(let status):
+            "No se pudo abrir la cola de video de la cámara virtual (\(status))."
+        case .bufferCreationFailed(let status):
+            "No se pudo preparar el cuadro de video (\(status))."
+        case .sampleBufferFailed(let status):
+            "No se pudo crear el cuadro de video (\(status))."
+        case .enqueueFailed(let status):
+            "No se pudo entregar el cuadro a la cámara virtual (\(status))."
+        case .propertyFailed(_, let status):
+            "No se pudo consultar la cámara virtual (\(status))."
+        }
+    }
+}
