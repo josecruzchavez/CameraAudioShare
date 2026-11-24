@@ -8,7 +8,7 @@ import os.log
 private let cameraWidth = 1920
 private let cameraHeight = 1080
 private let cameraFrameRate: Int32 = 60
-private let appGroupSuffix = "group.com.gdw.sharecameraaudio"
+private let appGroupSuffix = "com.gdw.sharecameraaudio"
 private let latestFrameName = "LatestCameraFrame.jpg"
 
 private func sharedLatestFrameURL() -> URL? {

@@ -6,7 +6,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>$(TeamIdentifierPrefix)group.com.gdw.sharecameraaudio</string>
+		<string>$(TeamIdentifierPrefix)com.gdw.sharecameraaudio</string>
 	</array>
 </dict>
 </plist>

@@ -31,7 +31,7 @@ final class CameraFrameStore {
                 "com.apple.security.application-groups" as CFString,
                 nil
               ) as? [String],
-              let group = value.first(where: { $0.hasSuffix("group.com.gdw.sharecameraaudio") }),
+              let group = value.first(where: { $0.hasSuffix("com.gdw.sharecameraaudio") }),
               let container = FileManager.default.containerURL(
                 forSecurityApplicationGroupIdentifier: group
               ) else {

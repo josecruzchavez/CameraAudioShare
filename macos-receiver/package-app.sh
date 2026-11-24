@@ -109,6 +109,9 @@ chmod 755 "$APP_DIR/Contents/MacOS/GDW-ShareCameraAudio"
 
 if [ -n "$SIGNING_TEAM" ]; then
     CAMERA_EXTENSION_PATH="$APP_DIR/Contents/Library/SystemExtensions/$CAMERA_EXTENSION_ID.systemextension"
+    HOST_SIGNING_ENTITLEMENTS="build/HostEntitlements.plist"
+    sed "s|\$(TeamIdentifierPrefix)|${SIGNING_TEAM}.|g" \
+        "$HOST_ENTITLEMENTS" > "$HOST_SIGNING_ENTITLEMENTS"
     codesign --verify --strict "$CAMERA_EXTENSION_PATH"
     if [ "$SIGNING_MODE" = "developer-id" ]; then
         codesign \
@@ -116,13 +119,13 @@ if [ -n "$SIGNING_TEAM" ]; then
             --timestamp \
             --options runtime \
             --sign "$SIGNING_IDENTITY" \
-            --entitlements "$HOST_ENTITLEMENTS" \
+            --entitlements "$HOST_SIGNING_ENTITLEMENTS" \
             "$APP_DIR"
     else
         codesign \
             --force \
             --sign "$SIGNING_IDENTITY" \
-            --entitlements "$HOST_ENTITLEMENTS" \
+            --entitlements "$HOST_SIGNING_ENTITLEMENTS" \
             "$APP_DIR"
     fi
     codesign --verify --deep --strict "$APP_DIR"
