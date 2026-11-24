@@ -41,8 +41,13 @@ internal sealed class MediaCaptureService : IDisposable
     private readonly byte[] fallbackFrame;
     private readonly HashSet<int> blackCameraProfiles = new();
     private readonly Stopwatch audioMeterClock = Stopwatch.StartNew();
+    private readonly Stopwatch captureMetricsClock = new();
     private string videoStatus;
     private string audioStatus;
+    private string? captureMetricsBackend;
+    private int captureMetricsWidth;
+    private int captureMetricsHeight;
+    private int captureMetricsFrameCount;
     private int cameraProfileIndex;
     private int previewEnabled;
     private string? windowsCaptureError;
@@ -69,6 +74,7 @@ internal sealed class MediaCaptureService : IDisposable
     }
 
     public event Action<string>? StatusChanged;
+    public event Action<string>? CaptureMetricsChanged;
     public event Action<byte[]>? PreviewFrameAvailable;
     public event Action<float>? AudioLevelChanged;
 
@@ -301,6 +307,7 @@ internal sealed class MediaCaptureService : IDisposable
                                 PreviewFrameAvailable?.Invoke(jpegFrame);
                             }
                             await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
+                            RecordCaptureMetrics(backend.ToString(), capturedWidth, capturedHeight);
                         }
 
                         await Task.Delay(VideoFrameInterval, cancellationToken);
@@ -384,6 +391,10 @@ internal sealed class MediaCaptureService : IDisposable
                 PreviewFrameAvailable?.Invoke(jpegFrame);
             }
             await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
+            RecordCaptureMetrics(
+                "Windows Media Capture",
+                camera.FrameWidth,
+                camera.FrameHeight);
         }
     }
 
@@ -417,6 +428,10 @@ internal sealed class MediaCaptureService : IDisposable
                 PreviewFrameAvailable?.Invoke(jpegFrame);
             }
             await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
+            RecordCaptureMetrics(
+                "DirectShow",
+                camera.FrameWidth,
+                camera.FrameHeight);
         }
     }
 
@@ -664,6 +679,40 @@ internal sealed class MediaCaptureService : IDisposable
             videoStatus = value;
             StatusChanged?.Invoke($"{videoStatus} {audioStatus}");
         }
+    }
+
+    private void RecordCaptureMetrics(string backend, int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        if (!captureMetricsClock.IsRunning ||
+            captureMetricsBackend != backend ||
+            captureMetricsWidth != width ||
+            captureMetricsHeight != height)
+        {
+            captureMetricsBackend = backend;
+            captureMetricsWidth = width;
+            captureMetricsHeight = height;
+            captureMetricsFrameCount = 0;
+            captureMetricsClock.Restart();
+            CaptureMetricsChanged?.Invoke($"{width} × {height} · midiendo FPS · {backend}");
+        }
+
+        captureMetricsFrameCount++;
+        var elapsed = captureMetricsClock.Elapsed;
+        if (elapsed < TimeSpan.FromSeconds(1))
+        {
+            return;
+        }
+
+        var framesPerSecond = captureMetricsFrameCount / elapsed.TotalSeconds;
+        CaptureMetricsChanged?.Invoke(
+            $"{width} × {height} · {framesPerSecond:0.0} fps · {backend}");
+        captureMetricsFrameCount = 0;
+        captureMetricsClock.Restart();
     }
 
     private void SetAudioStatus(string value)

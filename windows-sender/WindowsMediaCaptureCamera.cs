@@ -27,16 +27,25 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
             SingleWriter = true
         });
     private int handlingFrame;
+    private int frameWidth;
+    private int frameHeight;
 
     private WindowsMediaCaptureCamera(
         MediaCapture capture,
         MediaFrameReader frameReader,
-        SynchronizationContext? ownerContext)
+        SynchronizationContext? ownerContext,
+        int frameWidth,
+        int frameHeight)
     {
         this.capture = capture;
         this.frameReader = frameReader;
         this.ownerContext = ownerContext;
+        this.frameWidth = frameWidth;
+        this.frameHeight = frameHeight;
     }
+
+    public int FrameWidth => Volatile.Read(ref frameWidth);
+    public int FrameHeight => Volatile.Read(ref frameHeight);
 
     public static Task<WindowsMediaCaptureCamera> OpenAsync(
         string cameraName,
@@ -150,7 +159,13 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
                 MediaEncodingSubtypes.Bgra8).AsTask(cancellationToken);
             frameReader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
 
-            var camera = new WindowsMediaCaptureCamera(capture, frameReader, ownerContext);
+            var currentFormat = selectedFormat ?? source.CurrentFormat;
+            var camera = new WindowsMediaCaptureCamera(
+                capture,
+                frameReader,
+                ownerContext,
+                checked((int)(currentFormat?.VideoFormat.Width ?? 0)),
+                checked((int)(currentFormat?.VideoFormat.Height ?? 0)));
             frameReader.FrameArrived += camera.OnFrameArrived;
             var startStatus = await frameReader.StartAsync().AsTask(cancellationToken);
             if (startStatus != MediaFrameReaderStartStatus.Success)
@@ -228,6 +243,8 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
             {
                 return;
             }
+            Volatile.Write(ref frameWidth, sourceBitmap.PixelWidth);
+            Volatile.Write(ref frameHeight, sourceBitmap.PixelHeight);
 
             using var bitmap = SoftwareBitmap.Convert(
                 sourceBitmap,

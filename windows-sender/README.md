@@ -33,6 +33,9 @@ El emisor busca el receptor automáticamente en la red local. En el primer
 emparejamiento, Windows pide confirmar la Mac y el receptor pide aprobar la PC.
 Después de aprobar ambos equipos una vez, se conectan y reconectan
 automáticamente. Ambos deben estar en la misma red local.
+El diagnóstico de captura muestra discretamente las dimensiones de origen y los
+FPS medidos de los cuadros procesados por Windows. Para confirmar la recepción
+remota, verifica que el contador de video recibido aumente en la Mac.
 Para emparejar otra Mac, usa «Cambiar Mac» en la sección de conexión; la app
 desconecta y olvida la identidad guardada. Confirma la Mac que quieras enlazar;
 si aparece la anterior y deseas usar otra, rechaza esa solicitud para continuar

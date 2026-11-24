@@ -312,8 +312,20 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="90" />
                             </Grid.RowDefinitions>
-                            <TextBlock Text="DIAGNÓSTICO DE CAPTURA"
-                                       Style="{StaticResource LabelStyle}" Margin="0,0,0,7" />
+                            <Grid Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="DIAGNÓSTICO DE CAPTURA"
+                                           Style="{StaticResource LabelStyle}" />
+                                <TextBlock x:Name="CaptureMetricsText"
+                                           Grid.Column="1"
+                                           Text="Esperando cuadros..."
+                                           FontSize="10"
+                                           Foreground="#98A2B3"
+                                           VerticalAlignment="Center" />
+                            </Grid>
                             <TextBox x:Name="MediaStatusText" Grid.Row="1"
                                      TextWrapping="Wrap" AcceptsReturn="True" IsReadOnly="True"
                                      VerticalScrollBarVisibility="Auto"

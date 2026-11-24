@@ -447,6 +447,7 @@ public partial class MainWindow : System.Windows.Window
         session.Dispose();
         mediaCapture?.Dispose();
         mediaCapture = null;
+        CaptureMetricsText.Text = "Sin captura activa.";
         MediaStatusText.Text = "Transmisión detenida; esperando la reconexión.";
         pairingClient = null;
         currentReceiver = null;
@@ -472,6 +473,7 @@ public partial class MainWindow : System.Windows.Window
         previousSession?.Dispose();
         mediaCapture?.Dispose();
         mediaCapture = null;
+        CaptureMetricsText.Text = "Sin captura activa.";
         currentReceiver = null;
         settings.TrustedReceiverPublicKey = null;
         lastReceiver = null;
@@ -603,6 +605,7 @@ public partial class MainWindow : System.Windows.Window
 
         try
         {
+            CaptureMetricsText.Text = "Esperando cuadros...";
             var captureService = new MediaCaptureService(
                 session,
                 camera?.Index ?? settings.CameraIndex,
@@ -610,6 +613,19 @@ public partial class MainWindow : System.Windows.Window
                 microphone?.Index ?? settings.MicrophoneIndex,
                 cameraPreviewEnabled);
             mediaCapture = captureService;
+            captureService.CaptureMetricsChanged += message =>
+            {
+                if (!Dispatcher.HasShutdownStarted)
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (ReferenceEquals(mediaCapture, captureService))
+                        {
+                            CaptureMetricsText.Text = message;
+                        }
+                    });
+                }
+            };
             captureService.StatusChanged += message =>
             {
                 if (!Dispatcher.HasShutdownStarted)

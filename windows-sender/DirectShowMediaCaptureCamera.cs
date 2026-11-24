@@ -30,6 +30,9 @@ internal sealed class DirectShowMediaCaptureCamera : ISampleGrabberCB, IDisposab
     private int frameStride;
     private bool flipVertical;
 
+    public int FrameWidth => frameWidth;
+    public int FrameHeight => frameHeight;
+
     public static DirectShowMediaCaptureCamera Open(string cameraName)
     {
         var camera = new DirectShowMediaCaptureCamera();
