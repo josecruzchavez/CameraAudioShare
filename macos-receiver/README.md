@@ -20,8 +20,9 @@ Sistema > General > Ítems de inicio.
 
 Al hacer clic en el icono se muestran el estado de conexión, la vista previa
 recibida, los contadores de video/audio y el interruptor de inicio de sesión.
-El estado distingue entre sin conexión, conectando, conectado sin señal y
-recepción activa.
+También se muestran las dimensiones reales del JPEG recibido y los FPS medidos
+en una ventana móvil de un segundo. El estado distingue entre sin conexión,
+conectando, conectado sin señal y recepción activa.
 
 El receptor anuncia su servicio automáticamente en la red local y escucha
 conexiones seguras en el puerto TCP 48760. macOS puede pedir permiso de red

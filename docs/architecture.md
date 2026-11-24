@@ -67,8 +67,10 @@ El emisor solicita video JPEG de 1920 × 1080 a 60 fps y audio PCM mono de
 48 kHz, 16 bits, en bloques de 20 ms. Si la cámara no admite ese modo, usa el
 formato compatible más cercano. Si no está disponible la cámara se envía una
 imagen genérica; si no está disponible el micrófono se envía silencio. macOS
-valida la secuencia y el tag de autenticación, muestra el video y cuenta los
-bloques recibidos. La sincronización de reproducción A/V aún no está implementada.
+valida la secuencia y el tag de autenticación, muestra el video, conserva el
+contador total recibido y presenta la resolución JPEG real y los FPS medidos
+con una ventana móvil de un segundo. La sincronización de reproducción A/V aún
+no está implementada.
 
 No enviar audio ni video en texto claro ni aceptar conexiones de equipos no
 aprobados. El emparejamiento no debe depender de exponer puertos a Internet.

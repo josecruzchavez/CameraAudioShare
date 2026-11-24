@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CryptoKit
 import Foundation
+import ImageIO
 import Network
 
 struct PeerApproval: Identifiable {
@@ -40,11 +41,15 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     @Published private(set) var pendingApproval: PeerApproval?
     @Published private(set) var previewImage: NSImage?
     @Published private(set) var receivedVideoFrames = 0
+    @Published private(set) var receivedVideoWidth = 0
+    @Published private(set) var receivedVideoHeight = 0
+    @Published private(set) var receivedVideoFramesPerSecond = 0.0
     @Published private(set) var receivedAudioPackets = 0
 
     private let maximumMediaFrameLength = 8 * 1024 * 1024
     private let mediaHeaderLength = 17
     private let mediaTagLength = 16
+    private let videoFrameRateWindow: TimeInterval = 1
 
     private let queue = DispatchQueue(label: "com.gdw.sharecameraaudio.receiver")
     private let cameraFrameStore = CameraFrameStore()
@@ -61,6 +66,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private var currentCameraShareStatus: String?
     private var hasReceivedVideoFrame = false
     private var hasReceivedAudioFrame = false
+    private var recentVideoFrameTimestamps: [TimeInterval] = []
 
     init() {
         do {
@@ -141,9 +147,13 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         hasMediaSignal = false
         hasReceivedVideoFrame = false
         hasReceivedAudioFrame = false
+        recentVideoFrameTimestamps.removeAll(keepingCapacity: true)
         DispatchQueue.main.async {
             self.previewImage = nil
             self.receivedVideoFrames = 0
+            self.receivedVideoWidth = 0
+            self.receivedVideoHeight = 0
+            self.receivedVideoFramesPerSecond = 0
             self.receivedAudioPackets = 0
         }
         publish("Emisor detectado. Verificando su identidad...", state: .connecting)
@@ -531,9 +541,19 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
 
         switch frame[frame.startIndex] {
         case 1:
-            guard let image = NSImage(data: payload) else {
+            guard let imageSource = CGImageSourceCreateWithData(payload as CFData, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
                 throw ReceiverError.invalidVideoFrame
             }
+            let width = cgImage.width
+            let height = cgImage.height
+            let image = NSImage(
+                cgImage: cgImage,
+                size: NSSize(width: CGFloat(width), height: CGFloat(height))
+            )
+            let now = ProcessInfo.processInfo.systemUptime
+            recentVideoFrameTimestamps.append(now)
+            let framesPerSecond = updateVideoFramesPerSecond(at: now)
             do {
                 try cameraFrameStore.write(payload)
                 publishCameraShareStatus("Video disponible para la cámara virtual.")
@@ -549,6 +569,9 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async {
                 self.previewImage = image
                 self.receivedVideoFrames += 1
+                self.receivedVideoWidth = width
+                self.receivedVideoHeight = height
+                self.receivedVideoFramesPerSecond = framesPerSecond
             }
         case 2:
             guard !payload.isEmpty, payload.count <= 96_000, payload.count.isMultiple(of: 2) else {
@@ -598,6 +621,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         hasMediaSignal = false
         hasReceivedVideoFrame = false
         hasReceivedAudioFrame = false
+        recentVideoFrameTimestamps.removeAll(keepingCapacity: true)
         pendingApprovalCompletion?(false)
         pendingApprovalCompletion = nil
         connection.stateUpdateHandler = nil
@@ -606,6 +630,9 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             self.pendingApproval = nil
             self.previewImage = nil
             self.receivedVideoFrames = 0
+            self.receivedVideoWidth = 0
+            self.receivedVideoHeight = 0
+            self.receivedVideoFramesPerSecond = 0
             self.receivedAudioPackets = 0
         }
         do {
@@ -633,6 +660,13 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
                 return
             }
 
+            let framesPerSecond = self.updateVideoFramesPerSecond(
+                at: ProcessInfo.processInfo.systemUptime
+            )
+            DispatchQueue.main.async {
+                self.receivedVideoFramesPerSecond = framesPerSecond
+            }
+
             let hasRecentSignal = self.lastMediaFrameAt.map {
                 Date().timeIntervalSince($0) <= 2
             } ?? false
@@ -647,6 +681,19 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             }
             self.monitorMediaSignal(on: connection)
         }
+    }
+
+    private func updateVideoFramesPerSecond(at now: TimeInterval) -> Double {
+        recentVideoFrameTimestamps.removeAll {
+            now - $0 > videoFrameRateWindow
+        }
+        guard recentVideoFrameTimestamps.count > 1,
+              let firstFrameAt = recentVideoFrameTimestamps.first,
+              let lastFrameAt = recentVideoFrameTimestamps.last,
+              lastFrameAt > firstFrameAt else {
+            return 0
+        }
+        return Double(recentVideoFrameTimestamps.count - 1) / (lastFrameAt - firstFrameAt)
     }
 
     private func publish(_ value: String, state: ReceiverConnectionState? = nil) {

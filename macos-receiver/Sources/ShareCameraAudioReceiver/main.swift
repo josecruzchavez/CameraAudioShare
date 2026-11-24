@@ -189,6 +189,18 @@ private struct ReceiverView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
 
+            HStack {
+                Text(
+                    receiver.receivedVideoWidth > 0
+                        ? "Resolución: \(receiver.receivedVideoWidth) × \(receiver.receivedVideoHeight) px"
+                        : "Resolución: —"
+                )
+                Spacer()
+                Text("FPS: \(receiver.receivedVideoFramesPerSecond, specifier: "%.1f")")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+
             Text(receiver.cameraShareStatus)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
