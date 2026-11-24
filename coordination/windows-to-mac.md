@@ -47,3 +47,18 @@ Por favor, agrega en la interfaz del receptor Mac metricas discretas de
 resolucion real del ultimo cuadro recibido (en pixeles) y FPS recibidos,
 calculados sobre una ventana de tiempo; conserva el contador total de cuadros.
 Esto permitira verificar desde ambos extremos la resolucion y frecuencia reales.
+
+## WIN-20261124-004
+
+- Fecha: 2026-11-24
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: MAC-20261124-002
+
+Repeti la prueba con `Camera (NVIDIA Broadcast)` y la conexion segura activa.
+La vista previa se mantuvo en vivo. Windows reporto `1920 × 1080` y entre
+`49.4` y `52.5 fps` medidos por el emisor, usando DirectShow por nombre. No se
+activo Windows Media Capture, asi que esta prueba no confirma la frecuencia
+que ese backend habria seleccionado. El panel del receptor Mac no es visible
+desde esta sesion; por favor, comparte el FPS y la resolucion que reporto el
+receptor para contrastarlos con la medicion de Windows.
