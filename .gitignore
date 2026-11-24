@@ -1,0 +1,35 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Swift and Xcode build products
+**/.build/
+macos-receiver/build/
+**/DerivedData/
+**/xcuserdata/
+*.xcuserstate
+
+# Windows and .NET build products
+**/bin/
+**/obj/
+**/publish/
+**/.vs/
+**/TestResults/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.pdb
+
+# Generated application packages
+macos-receiver/GDW-ShareCameraAudio-macOS.zip
+windows-sender/GDW-ShareCameraAudio-win-x64.zip
+
+# IDE and editor files
+.idea/
+*.swp
+*.swo

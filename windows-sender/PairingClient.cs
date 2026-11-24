@@ -1,0 +1,489 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.IO;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace ShareCameraAudioSender;
+
+internal sealed class PairingClient : IDisposable
+{
+    private const int MaximumHandshakeLineLength = 4096;
+    private static readonly byte[] ServerHelloLabel = Encoding.UTF8.GetBytes(
+        "GDW-ShareCameraAudio server hello v2\n");
+    private static readonly byte[] TranscriptLabel = Encoding.UTF8.GetBytes(
+        "GDW-ShareCameraAudio handshake v2\n");
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly TcpClient client;
+    private readonly NetworkStream stream;
+    private readonly byte[] sessionKey;
+    private readonly CancellationTokenSource disconnectMonitoring = new();
+    private readonly SemaphoreSlim streamWriteLock = new(1, 1);
+    private int disconnectReported;
+    private long nextSequence;
+
+    private PairingClient(TcpClient client, byte[] sessionKey, byte[] receiverPublicKey)
+    {
+        this.client = client;
+        stream = client.GetStream();
+        this.sessionKey = sessionKey;
+        ReceiverPublicKey = receiverPublicKey;
+        ReceiverFingerprint = Convert.ToHexString(SHA256.HashData(receiverPublicKey)[..8]);
+        _ = MonitorDisconnectAsync();
+    }
+
+    public byte[] ReceiverPublicKey { get; }
+    public string ReceiverFingerprint { get; }
+    public event Action? Disconnected;
+    public bool IsDisconnected => Volatile.Read(ref disconnectReported) != 0;
+
+    public async Task SendMediaFrameAsync(
+        byte mediaType,
+        long timestampMicroseconds,
+        byte[] payload,
+        CancellationToken cancellationToken)
+    {
+        await streamWriteLock.WaitAsync(cancellationToken);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var encryptedLength = payload.Length;
+            var bodyLength = 17 + encryptedLength + 16;
+            if (bodyLength > 8 * 1024 * 1024)
+            {
+                throw new InvalidDataException("El cuadro de medios excede el tamaño permitido.");
+            }
+
+            var sequence = Interlocked.Increment(ref nextSequence);
+            var packet = new byte[4 + bodyLength];
+            BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(0, 4), (uint)bodyLength);
+            packet[4] = mediaType;
+            BinaryPrimitives.WriteUInt64BigEndian(packet.AsSpan(5, 8), (ulong)sequence);
+            BinaryPrimitives.WriteInt64BigEndian(packet.AsSpan(13, 8), timestampMicroseconds);
+
+            var nonce = new byte[12];
+            "WIN1"u8.CopyTo(nonce);
+            BinaryPrimitives.WriteUInt64BigEndian(nonce.AsSpan(4), (ulong)sequence);
+            var associatedData = packet.AsSpan(4, 17).ToArray();
+            using (var aes = new AesGcm(sessionKey, 16))
+            {
+                aes.Encrypt(
+                    nonce,
+                    payload,
+                    packet.AsSpan(21, encryptedLength),
+                    packet.AsSpan(21 + encryptedLength, 16),
+                    associatedData);
+            }
+
+            await stream.WriteAsync(packet, CancellationToken.None);
+        }
+        finally
+        {
+            streamWriteLock.Release();
+        }
+    }
+
+    public static async Task<PairingClient> ConnectAsync(
+        ReceiverEndpoint endpoint,
+        DeviceIdentity identity,
+        string? trustedReceiverPublicKey,
+        Func<string, string, bool, Task<bool>> approveReceiver,
+        CancellationToken cancellationToken)
+    {
+        var client = new TcpClient(endpoint.Address.AddressFamily);
+        byte[]? sessionKey = null;
+        try
+        {
+            await client.ConnectAsync(endpoint.Address, endpoint.Port, cancellationToken);
+            var stream = client.GetStream();
+            var serverHello = await ReadMessageAsync<ServerHelloMessage>(stream, cancellationToken);
+            if (serverHello.Type != "hello" || serverHello.Version != 2)
+            {
+                throw new InvalidDataException("La Mac respondió con una versión de protocolo no compatible.");
+            }
+
+            var serverNonce = DecodeBase64(serverHello.Nonce, 32, "nonce del receptor");
+            var serverPublicKey = DecodeBase64(serverHello.PublicKey, 65, "clave efímera del receptor");
+            var receiverIdentity = DecodeBase64(serverHello.IdentityPublicKey, 65, "identidad del receptor");
+            var serverSignature = DecodeBase64Range(serverHello.Signature, 8, 72, "firma del receptor");
+            if (serverPublicKey[0] != 0x04 || receiverIdentity[0] != 0x04)
+            {
+                throw new InvalidDataException("La Mac envió una clave pública no válida.");
+            }
+
+            var signedServerHello = BuildServerHelloData(serverNonce, serverPublicKey, receiverIdentity);
+            using (var receiverSigningKey = DeviceIdentity.ImportPublicKey(receiverIdentity))
+            {
+                if (!receiverSigningKey.VerifyData(
+                        signedServerHello,
+                        serverSignature,
+                        HashAlgorithmName.SHA256,
+                        DSASignatureFormat.Rfc3279DerSequence))
+                {
+                    throw new CryptographicException("La firma de identidad de la Mac no es válida.");
+                }
+            }
+
+            var receiverFingerprint = Convert.ToHexString(SHA256.HashData(receiverIdentity)[..8]);
+            var receiverIsTrusted = false;
+            if (trustedReceiverPublicKey is not null)
+            {
+                var previousIdentity = Convert.FromBase64String(trustedReceiverPublicKey);
+                receiverIsTrusted = CryptographicOperations.FixedTimeEquals(previousIdentity, receiverIdentity);
+            }
+            if (!receiverIsTrusted &&
+                !await approveReceiver(endpoint.Name, receiverFingerprint, trustedReceiverPublicKey is not null))
+            {
+                throw new CryptographicException("No se aprobó la identidad de la Mac.");
+            }
+
+            var clientNonce = RandomNumberGenerator.GetBytes(32);
+            using var localKey = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+            var localParameters = localKey.ExportParameters(includePrivateParameters: false);
+            var clientPublicKey = new byte[65];
+            clientPublicKey[0] = 0x04;
+            localParameters.Q.X!.CopyTo(clientPublicKey, 1);
+            localParameters.Q.Y!.CopyTo(clientPublicKey, 33);
+
+            using var remoteKey = ECDiffieHellman.Create();
+            remoteKey.ImportParameters(new ECParameters
+            {
+                Curve = ECCurve.NamedCurves.nistP256,
+                Q = new ECPoint
+                {
+                    X = serverPublicKey[1..33],
+                    Y = serverPublicKey[33..65]
+                }
+            });
+
+            var clientName = Environment.MachineName;
+            var transcript = BuildTranscript(
+                serverNonce,
+                clientNonce,
+                serverPublicKey,
+                clientPublicKey,
+                receiverIdentity,
+                identity.PublicKey,
+                clientName);
+            var signature = identity.Sign(WithLabel("client-hello", transcript));
+            await WriteMessageAsync(
+                stream,
+                new ClientHelloMessage
+                {
+                    Type = "hello",
+                    Version = 2,
+                    Nonce = Convert.ToBase64String(clientNonce),
+                    PublicKey = Convert.ToBase64String(clientPublicKey),
+                    IdentityPublicKey = Convert.ToBase64String(identity.PublicKey),
+                    DeviceName = clientName,
+                    Signature = Convert.ToBase64String(signature)
+                },
+                cancellationToken);
+
+            var sharedSecret = localKey.DeriveRawSecretAgreement(remoteKey.PublicKey);
+            try
+            {
+                sessionKey = HKDF.DeriveKey(
+                    HashAlgorithmName.SHA256,
+                    sharedSecret,
+                    32,
+                    [.. serverNonce, .. clientNonce],
+                    transcript);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(sharedSecret);
+            }
+
+            var serverFinished = await ReadMessageAsync<FinishMessage>(stream, cancellationToken);
+            VerifyFinish(
+                serverFinished,
+                "serverFinished",
+                "server-finished",
+                receiverIdentity,
+                transcript);
+
+            await WriteMessageAsync(
+                stream,
+                new FinishMessage
+                {
+                    Type = "clientFinished",
+                    Signature = Convert.ToBase64String(identity.Sign(WithLabel("client-finished", transcript)))
+                },
+                cancellationToken);
+
+            var pairedClient = new PairingClient(client, sessionKey, receiverIdentity);
+            sessionKey = null;
+            return pairedClient;
+        }
+        catch
+        {
+            client.Dispose();
+            if (sessionKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(sessionKey);
+            }
+            throw;
+        }
+    }
+
+    public void Dispose()
+    {
+        Interlocked.Exchange(ref disconnectReported, 1);
+        disconnectMonitoring.Cancel();
+        client.Dispose();
+        CryptographicOperations.ZeroMemory(sessionKey);
+        CryptographicOperations.ZeroMemory(ReceiverPublicKey);
+        disconnectMonitoring.Dispose();
+    }
+
+    private static void VerifyFinish(
+        FinishMessage message,
+        string expectedType,
+        string label,
+        byte[] identityPublicKey,
+        byte[] transcript)
+    {
+        if (message.Type != expectedType)
+        {
+            throw new InvalidDataException("La respuesta de autenticación de la Mac no es válida.");
+        }
+
+        var signature = DecodeBase64Range(message.Signature, 8, 72, "firma de autenticación");
+        using var key = DeviceIdentity.ImportPublicKey(identityPublicKey);
+        if (!key.VerifyData(
+                WithLabel(label, transcript),
+                signature,
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.Rfc3279DerSequence))
+        {
+            throw new CryptographicException("La firma de autenticación de la Mac no coincide.");
+        }
+    }
+
+    private static byte[] BuildServerHelloData(
+        byte[] serverNonce,
+        byte[] serverPublicKey,
+        byte[] receiverIdentity)
+    {
+        var data = new byte[ServerHelloLabel.Length + serverNonce.Length + serverPublicKey.Length + receiverIdentity.Length];
+        var offset = 0;
+        Append(ServerHelloLabel);
+        Append(serverNonce);
+        Append(serverPublicKey);
+        Append(receiverIdentity);
+        return data;
+
+        void Append(byte[] value)
+        {
+            value.CopyTo(data, offset);
+            offset += value.Length;
+        }
+    }
+
+    private static byte[] BuildTranscript(
+        byte[] serverNonce,
+        byte[] clientNonce,
+        byte[] serverPublicKey,
+        byte[] clientPublicKey,
+        byte[] serverIdentity,
+        byte[] clientIdentity,
+        string clientName)
+    {
+        var name = Encoding.UTF8.GetBytes(clientName);
+        var data = new byte[
+            TranscriptLabel.Length +
+            serverNonce.Length +
+            clientNonce.Length +
+            serverPublicKey.Length +
+            clientPublicKey.Length +
+            serverIdentity.Length +
+            clientIdentity.Length +
+            name.Length];
+        var offset = 0;
+        Append(TranscriptLabel);
+        Append(serverNonce);
+        Append(clientNonce);
+        Append(serverPublicKey);
+        Append(clientPublicKey);
+        Append(serverIdentity);
+        Append(clientIdentity);
+        Append(name);
+        return data;
+
+        void Append(byte[] value)
+        {
+            value.CopyTo(data, offset);
+            offset += value.Length;
+        }
+    }
+
+    private static byte[] WithLabel(string label, byte[] transcript)
+    {
+        var labelBytes = Encoding.UTF8.GetBytes(label);
+        var message = new byte[transcript.Length + labelBytes.Length];
+        transcript.CopyTo(message, 0);
+        labelBytes.CopyTo(message, transcript.Length);
+        return message;
+    }
+
+    private static byte[] DecodeBase64(string value, int expectedLength, string fieldName)
+    {
+        try
+        {
+            var decoded = Convert.FromBase64String(value);
+            if (decoded.Length == expectedLength)
+            {
+                return decoded;
+            }
+        }
+        catch (FormatException)
+        {
+        }
+
+        throw new InvalidDataException($"El campo {fieldName} recibido no es válido.");
+    }
+
+    private static byte[] DecodeBase64Range(string value, int minimumLength, int maximumLength, string fieldName)
+    {
+        try
+        {
+            var decoded = Convert.FromBase64String(value);
+            if (decoded.Length >= minimumLength && decoded.Length <= maximumLength)
+            {
+                return decoded;
+            }
+        }
+        catch (FormatException)
+        {
+        }
+
+        throw new InvalidDataException($"El campo {fieldName} recibido no es válido.");
+    }
+
+    private async Task MonitorDisconnectAsync()
+    {
+        try
+        {
+            while (!disconnectMonitoring.IsCancellationRequested)
+            {
+                if (client.Client.Poll(0, SelectMode.SelectRead) && client.Client.Available == 0)
+                {
+                    OnDisconnected();
+                    return;
+                }
+
+                await Task.Delay(500, disconnectMonitoring.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (SocketException)
+        {
+            OnDisconnected();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private void OnDisconnected()
+    {
+        if (Interlocked.Exchange(ref disconnectReported, 1) == 0)
+        {
+            Disconnected?.Invoke();
+        }
+    }
+
+    private static async Task WriteMessageAsync<T>(
+        NetworkStream stream,
+        T message,
+        CancellationToken cancellationToken)
+    {
+        var json = JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
+        if (json.Length > MaximumHandshakeLineLength)
+        {
+            throw new InvalidDataException("El mensaje de emparejamiento excede el límite permitido.");
+        }
+
+        var frame = ArrayPool<byte>.Shared.Rent(json.Length + 1);
+        try
+        {
+            json.CopyTo(frame, 0);
+            frame[json.Length] = (byte)'\n';
+            await stream.WriteAsync(frame.AsMemory(0, json.Length + 1), cancellationToken);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(frame, clearArray: true);
+        }
+    }
+
+    private static async Task<T> ReadMessageAsync<T>(
+        NetworkStream stream,
+        CancellationToken cancellationToken)
+    {
+        var line = new List<byte>();
+        var buffer = new byte[512];
+        while (line.Count <= MaximumHandshakeLineLength)
+        {
+            var bytesRead = await stream.ReadAsync(buffer, cancellationToken);
+            if (bytesRead == 0)
+            {
+                throw new EndOfStreamException("La Mac cerró la conexión durante el emparejamiento.");
+            }
+
+            for (var index = 0; index < bytesRead; index++)
+            {
+                if (buffer[index] == (byte)'\n')
+                {
+                    if (index != bytesRead - 1)
+                    {
+                        throw new InvalidDataException("Se recibió más de un mensaje en una trama.");
+                    }
+
+                    return JsonSerializer.Deserialize<T>(line.ToArray(), JsonOptions)
+                        ?? throw new InvalidDataException("La Mac envió un mensaje de emparejamiento vacío.");
+                }
+
+                line.Add(buffer[index]);
+                if (line.Count > MaximumHandshakeLineLength)
+                {
+                    throw new InvalidDataException("El mensaje de emparejamiento excede el límite permitido.");
+                }
+            }
+        }
+
+        throw new InvalidDataException("El mensaje de emparejamiento excede el límite permitido.");
+    }
+
+    private sealed class ServerHelloMessage
+    {
+        public string Type { get; init; } = "";
+        public int Version { get; init; }
+        public string Nonce { get; init; } = "";
+        public string PublicKey { get; init; } = "";
+        public string IdentityPublicKey { get; init; } = "";
+        public string Signature { get; init; } = "";
+    }
+
+    private sealed class ClientHelloMessage
+    {
+        public string Type { get; init; } = "";
+        public int Version { get; init; }
+        public string Nonce { get; init; } = "";
+        public string PublicKey { get; init; } = "";
+        public string IdentityPublicKey { get; init; } = "";
+        public string DeviceName { get; init; } = "";
+        public string Signature { get; init; } = "";
+    }
+
+    private sealed class FinishMessage
+    {
+        public string Type { get; init; } = "";
+        public string Signature { get; init; } = "";
+    }
+}

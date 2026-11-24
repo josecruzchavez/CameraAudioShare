@@ -1,0 +1,32 @@
+# GDW-ShareCameraAudio
+
+Proyecto para enviar por Ethernet la cámara y el micrófono seleccionados en una
+PC con Windows 10/11 y recibirlos en una Mac como cámara y micrófono virtuales.
+
+## Estructura
+
+- `windows-sender/`: aplicación emisora para Windows.
+- `macos-receiver/`: aplicación receptora para macOS.
+- `docs/architecture.md`: arquitectura, protocolo y etapas de implementación.
+
+## Estado
+
+El emisor de Windows ya permite seleccionar y guardar una cámara y un
+micrófono, quedarse en el área de notificación e iniciar opcionalmente con
+Windows. Las dos apps se descubren automáticamente en la red local y establecen
+una sesión autenticada. En el primer emparejamiento, cada equipo pide confirmar
+la identidad del otro; después se reconectan automáticamente. Una vez conectadas,
+Windows envía video JPEG y audio PCM cifrados; la Mac muestra una vista previa
+del video y confirma la recepción de audio. Los dispositivos virtuales de cámara
+y micrófono de macOS siguen pendientes: mostrar los medios en la app no los hace
+seleccionables en otras aplicaciones.
+
+## Requisitos para el producto final
+
+- Windows 10/11 y macOS 13 o posterior.
+- Ambos equipos en la misma red Ethernet.
+- Permisos explícitos de cámara y micrófono en Windows.
+- Componentes virtuales firmados y permisos de instalación/autorización en macOS.
+
+Consulta [`docs/architecture.md`](docs/architecture.md) para el plan y las
+decisiones técnicas.
