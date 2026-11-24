@@ -30,3 +30,6 @@ seleccionables en otras aplicaciones.
 
 Consulta [`docs/architecture.md`](docs/architecture.md) para el plan y las
 decisiones técnicas.
+
+Para coordinar las sesiones de Windows y macOS mediante Git, consulta
+[`coordination/README.md`](coordination/README.md).
