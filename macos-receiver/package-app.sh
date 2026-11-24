@@ -6,15 +6,95 @@ BIN_DIR="$(swift build -c release --show-bin-path)"
 APP_DIR="build/GDW-ShareCameraAudio.app"
 CAMERA_PROJECT="ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtensions.xcodeproj"
 CAMERA_DERIVED_DATA="build/CameraExtensionDerivedData"
+CAMERA_SCHEME="ShareCameraAudioSystemExtensions"
+HOST_ENTITLEMENTS="ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtensions.entitlements"
+CAMERA_EXTENSION_ID="com.gdw.sharecameraaudio.receiver.ShareCameraAudioCameraExtension"
+SIGNING_MODE="${SIGNING_MODE:-development}"
+NOTARY_PROFILE="${NOTARY_PROFILE:-GDWShareCameraAudio}"
 
-xcodebuild \
-    -project "$CAMERA_PROJECT" \
-    -scheme ShareCameraAudioSystemExtensions \
-    -configuration Release \
-    -destination 'platform=macOS' \
-    -derivedDataPath "$CAMERA_DERIVED_DATA" \
-    CODE_SIGNING_ALLOWED=NO \
-    build
+if [ "$SIGNING_MODE" != "development" ] && [ "$SIGNING_MODE" != "developer-id" ]; then
+    printf '%s\n' "SIGNING_MODE must be 'development' or 'developer-id'." >&2
+    exit 1
+fi
+
+SIGNING_TEAM="${DEVELOPMENT_TEAM:-}"
+if [ -z "$SIGNING_TEAM" ]; then
+    BUILD_SETTINGS="$(xcodebuild \
+        -project "$CAMERA_PROJECT" \
+        -scheme "$CAMERA_SCHEME" \
+        -configuration Release \
+        -destination 'platform=macOS' \
+        -showBuildSettings)"
+    SIGNING_TEAM="$(printf '%s\n' "$BUILD_SETTINGS" |
+        sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM = //p' |
+        head -n 1)"
+fi
+
+if [ "$SIGNING_MODE" = "developer-id" ] && [ -z "$SIGNING_TEAM" ]; then
+    printf '%s\n' "Developer ID signing requires a DEVELOPMENT_TEAM." >&2
+    exit 1
+fi
+
+BUILD_CODE_SIGN_STYLE=Automatic
+if [ "$SIGNING_MODE" = "developer-id" ]; then
+    BUILD_CODE_SIGN_STYLE=Manual
+fi
+
+if [ -n "$SIGNING_TEAM" ]; then
+    build_signed_extension() {
+        xcodebuild \
+        -project "$CAMERA_PROJECT" \
+        -scheme "$CAMERA_SCHEME" \
+        -configuration Release \
+        -destination 'platform=macOS' \
+        -derivedDataPath "$CAMERA_DERIVED_DATA" \
+        -allowProvisioningUpdates \
+        CODE_SIGNING_ALLOWED=YES \
+        CODE_SIGN_STYLE="$BUILD_CODE_SIGN_STYLE" \
+        DEVELOPMENT_TEAM="$SIGNING_TEAM" \
+        "$@" \
+        clean build
+    }
+
+    if [ "$SIGNING_MODE" = "developer-id" ]; then
+        if ! XCODEBUILD_OUTPUT="$(build_signed_extension \
+            'CODE_SIGN_IDENTITY=Developer ID Application' \
+            ENABLE_HARDENED_RUNTIME=YES \
+            CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+            OTHER_CODE_SIGN_FLAGS=--timestamp 2>&1)"; then
+            printf '%s\n' "$XCODEBUILD_OUTPUT" >&2
+            exit 1
+        fi
+    elif ! XCODEBUILD_OUTPUT="$(build_signed_extension \
+        'PROVISIONING_PROFILE_SPECIFIER=' 2>&1)"; then
+        printf '%s\n' "$XCODEBUILD_OUTPUT" >&2
+        exit 1
+    fi
+    printf '%s\n' "$XCODEBUILD_OUTPUT"
+    SIGNING_IDENTITY="$(printf '%s\n' "$XCODEBUILD_OUTPUT" |
+        awk -v extension="$CAMERA_EXTENSION_ID.systemextension" '
+            index($0, extension) && /codesign --force --sign/ {
+                for (i = 1; i <= NF; i++) {
+                    if ($i == "--sign") {
+                        print $(i + 1)
+                        exit
+                    }
+                }
+            }')"
+    if [ -z "$SIGNING_IDENTITY" ]; then
+        printf '%s\n' "Could not read the signing fingerprint used by the camera extension." >&2
+        exit 1
+    fi
+else
+    xcodebuild \
+        -project "$CAMERA_PROJECT" \
+        -scheme "$CAMERA_SCHEME" \
+        -configuration Release \
+        -destination 'platform=macOS' \
+        -derivedDataPath "$CAMERA_DERIVED_DATA" \
+        CODE_SIGNING_ALLOWED=NO \
+        build
+fi
 
 CAMERA_EXTENSION_DIR="$CAMERA_DERIVED_DATA/Build/Products/Release/ShareCameraAudioSystemExtensions.app/Contents/Library/SystemExtensions"
 
@@ -26,5 +106,40 @@ cp "$BIN_DIR/ShareCameraAudioReceiver" "$APP_DIR/Contents/MacOS/GDW-ShareCameraA
 cp Resources/Info.plist "$APP_DIR/Contents/Info.plist"
 cp -R "$CAMERA_EXTENSION_DIR/." "$APP_DIR/Contents/Library/SystemExtensions/"
 chmod 755 "$APP_DIR/Contents/MacOS/GDW-ShareCameraAudio"
-codesign --force --deep --sign - "$APP_DIR"
-ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" GDW-ShareCameraAudio-macOS.zip
+
+if [ -n "$SIGNING_TEAM" ]; then
+    CAMERA_EXTENSION_PATH="$APP_DIR/Contents/Library/SystemExtensions/$CAMERA_EXTENSION_ID.systemextension"
+    codesign --verify --strict "$CAMERA_EXTENSION_PATH"
+    if [ "$SIGNING_MODE" = "developer-id" ]; then
+        codesign \
+            --force \
+            --timestamp \
+            --options runtime \
+            --sign "$SIGNING_IDENTITY" \
+            --entitlements "$HOST_ENTITLEMENTS" \
+            "$APP_DIR"
+    else
+        codesign \
+            --force \
+            --sign "$SIGNING_IDENTITY" \
+            --entitlements "$HOST_ENTITLEMENTS" \
+            "$APP_DIR"
+    fi
+    codesign --verify --deep --strict "$APP_DIR"
+else
+    codesign --force --deep --sign - "$APP_DIR"
+fi
+
+ZIP_PATH="GDW-ShareCameraAudio-macOS.zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
+
+if [ "$SIGNING_MODE" = "developer-id" ]; then
+    xcrun notarytool submit "$ZIP_PATH" \
+        --keychain-profile "$NOTARY_PROFILE" \
+        --wait
+    xcrun stapler staple "$APP_DIR"
+    xcrun stapler validate "$APP_DIR"
+    spctl --assess --type execute --verbose=4 "$APP_DIR"
+    rm -f "$ZIP_PATH"
+    ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
+fi
