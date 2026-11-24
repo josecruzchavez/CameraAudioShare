@@ -27,6 +27,16 @@ private final class CameraExtensionManager: NSObject, ObservableObject, @preconc
     @Published private(set) var isRequesting = false
 
     func activate() {
+        let applicationDirectory = Bundle.main.bundleURL
+            .deletingLastPathComponent()
+            .resolvingSymlinksInPath()
+        let requiredDirectory = URL(fileURLWithPath: "/Applications", isDirectory: true)
+            .resolvingSymlinksInPath()
+        guard applicationDirectory == requiredDirectory else {
+            status = "Abre GDW-ShareCameraAudio desde /Applications para activar la cámara virtual."
+            return
+        }
+
         let request = OSSystemExtensionRequest.activationRequest(
             forExtensionWithIdentifier: "com.gdw.sharecameraaudio.receiver.ShareCameraAudioCameraExtension",
             queue: .main
@@ -121,6 +131,7 @@ private struct ReceiverView: View {
     @ObservedObject var receiver: ReceiverModel
     @ObservedObject var loginItem: LoginItemSettings
     @ObservedObject var cameraExtension: CameraExtensionManager
+    @AppStorage("showCameraPreview") private var isPreviewVisible = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -160,25 +171,34 @@ private struct ReceiverView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            GroupBox("Vista previa") {
-                Group {
-                    if let image = receiver.previewImage {
-                        Image(nsImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    } else {
-                        VStack(spacing: 8) {
-                            Image(systemName: "video")
-                                .font(.system(size: 36))
-                                .foregroundStyle(.secondary)
-                            Text("Esperando señal de Windows")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+            Toggle("Mostrar vista previa", isOn: $isPreviewVisible)
+                .font(.subheadline)
+
+            if isPreviewVisible {
+                GroupBox("Vista previa") {
+                    Group {
+                        if let image = receiver.previewImage {
+                            Image(nsImage: image)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                        } else {
+                            VStack(spacing: 8) {
+                                Image(systemName: "video")
+                                    .font(.system(size: 36))
+                                    .foregroundStyle(.secondary)
+                                Text("Esperando señal de Windows")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
+                    .frame(width: 320, height: 180)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(width: 320, height: 180)
-                .frame(maxWidth: .infinity)
+            } else {
+                Text("Vista previa oculta; la recepción de medios continúa activa.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             HStack {

@@ -50,8 +50,16 @@ notarización, espera el resultado, adjunta el ticket a la app y vuelve a crear
 el ZIP con el ticket incluido. El paquete no se considera listo si notarización,
 validación del ticket o evaluación de Gatekeeper fallan.
 
-La aplicación se ejecuta desde la barra de menús de macOS y mantiene el
-receptor activo mientras no se elija **Salir de GDW-ShareCameraAudio**. El
+La app que genera el script está en `build/GDW-ShareCameraAudio.app`; no la
+uses para activar la extensión. macOS solo permite solicitar la activación
+desde una copia instalada directamente en `/Applications`. Abre
+`/Applications/GDW-ShareCameraAudio.app`.
+
+La aplicación se ejecuta desde la barra de menús. Cerrar el panel con **×**
+solo lo oculta; **Salir de GDW-ShareCameraAudio** termina el proceso receptor.
+Por ahora, al salir se detiene la recepción de medios aunque la extensión de
+cámara ya esté instalada. Un servicio receptor independiente para seguir
+recibiendo cuando la interfaz se cierre todavía no está implementado. El
 interruptor **Iniciar al iniciar sesión** registra o quita la app de los ítems
 de inicio de sesión; macOS puede pedir que se autorice en Configuración del
 Sistema > General > Ítems de inicio.
@@ -74,11 +82,14 @@ a 60 fps. El emisor solicita Full HD a 60 fps y usa el formato disponible más
 cercano si la cámara no admite esa combinación; una fuente de menor resolución
 o frecuencia se ampliará o repetirá cuadros, sin crear detalle ni fluidez real.
 El receptor comparte los JPEG mediante el App Group. El nombre Mach de la
-extensión empieza por `group.com.gdw.sharecameraudio`, como exige macOS para
-validar el servicio frente a los entitlements de App Group. El paquete firmado
+extensión antepone el prefijo de equipo a
+`group.com.gdw.sharecameraudio.cameraextension` para que macOS valide el
+servicio frente a los entitlements de App Group. El paquete firmado
 usa los entitlements de App Group y System Extension; todavía falta autorizar
 la extensión en macOS y verificarla en Zoom, FaceTime u otras apps. El botón
 **Activar cámara virtual** informa el resultado de la solicitud.
+El interruptor **Mostrar vista previa** solo oculta la imagen en la interfaz;
+la recepción y publicación de medios continúa.
 
 El micrófono virtual sigue pendiente. Actualmente el receptor cuenta los
 bloques PCM recibidos, pero no los presenta como un dispositivo de audio del
