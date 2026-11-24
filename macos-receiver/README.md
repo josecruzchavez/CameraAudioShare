@@ -73,9 +73,11 @@ Ya existe un target de cámara CoreMediaIO que entrega video BGRA de 1920 × 108
 a 60 fps. El emisor solicita Full HD a 60 fps y usa el formato disponible más
 cercano si la cámara no admite esa combinación; una fuente de menor resolución
 o frecuencia se ampliará o repetirá cuadros, sin crear detalle ni fluidez real.
-El receptor comparte los JPEG mediante el App Group. El paquete firmado usa los
-entitlements de App Group y System Extension; todavía falta autorizar la
-extensión en macOS y verificarla en Zoom, FaceTime u otras apps. El botón
+El receptor comparte los JPEG mediante el App Group. El nombre Mach de la
+extensión empieza por `group.com.gdw.sharecameraudio`, como exige macOS para
+validar el servicio frente a los entitlements de App Group. El paquete firmado
+usa los entitlements de App Group y System Extension; todavía falta autorizar
+la extensión en macOS y verificarla en Zoom, FaceTime u otras apps. El botón
 **Activar cámara virtual** informa el resultado de la solicitud.
 
 El micrófono virtual sigue pendiente. Actualmente el receptor cuenta los
