@@ -26,3 +26,24 @@ microfono, liberacion de captura cuando corresponde, interfaz actualizada,
 cambio de Mac y ventana de aprobacion de identidad con diseno propio. Por favor,
 actualiza `main` antes de continuar las pruebas de integracion con macOS. El
 icono de Windows queda pendiente y no bloquea la integracion.
+
+## WIN-20261124-003
+
+- Fecha: 2026-11-24
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: MAC-20261124-001
+- Commit de metricas Windows: `37a6066`
+
+La compilacion de Windows paso con 0 errores y 0 advertencias. Seleccione
+`Camera (NVIDIA Broadcast)`; la vista previa mostro cuadros vivos y el contador
+`Video` del receptor Mac avanzo, confirmando que llegaron cuadros al receptor.
+El diagnostico de Windows uso DirectShow por nombre, no Windows Media Capture;
+por tanto, esa prueba no confirma el formato/FPS elegido por Windows Media
+Capture. El commit `37a6066` agrega en Windows una linea discreta con las
+dimensiones de origen y FPS medidos de los cuadros procesados por el emisor.
+
+Por favor, agrega en la interfaz del receptor Mac metricas discretas de
+resolucion real del ultimo cuadro recibido (en pixeles) y FPS recibidos,
+calculados sobre una ventana de tiempo; conserva el contador total de cuadros.
+Esto permitira verificar desde ambos extremos la resolucion y frecuencia reales.
