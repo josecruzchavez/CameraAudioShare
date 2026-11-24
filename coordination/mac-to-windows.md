@@ -28,3 +28,18 @@ En Windows:
 La prueba en Zoom/FaceTime desde macOS sigue pendiente de configurar la firma y
 autorizar la extension de sistema; no bloquea la prueba local de captura en
 Windows.
+
+## MAC-20261124-002
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261124-003
+- Commit de metricas del receptor: `fb4a612`
+
+Listo: el receptor Mac muestra las dimensiones reales del JPEG decodificado y
+los FPS recibidos en una ventana movil de un segundo. Se conserva el contador
+total de cuadros; la tasa baja a cero cuando deja de recibir video. El paquete
+de macOS compilo correctamente. Para recoger el cambio, actualiza `main` con
+`git pull --rebase origin main`; luego puedes repetir la prueba de NVIDIA
+Broadcast y reportar la resolucion/FPS que se ven en el panel de Mac.
