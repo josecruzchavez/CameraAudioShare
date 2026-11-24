@@ -9,10 +9,14 @@ namespace ShareCameraAudioSender;
 
 internal sealed class MediaCaptureService : IDisposable
 {
-    private static readonly VideoCaptureAPIs[] CameraCaptureBackends =
+    private static readonly CameraCaptureProfile[] CameraCaptureProfiles =
     [
-        VideoCaptureAPIs.DSHOW,
-        VideoCaptureAPIs.MSMF
+        new(VideoCaptureAPIs.DSHOW, "predeterminado", null),
+        new(VideoCaptureAPIs.DSHOW, "MJPG", VideoWriter.FourCC('M', 'J', 'P', 'G')),
+        new(VideoCaptureAPIs.DSHOW, "YUY2", VideoWriter.FourCC('Y', 'U', 'Y', '2')),
+        new(VideoCaptureAPIs.MSMF, "predeterminado", null),
+        new(VideoCaptureAPIs.MSMF, "MJPG", VideoWriter.FourCC('M', 'J', 'P', 'G')),
+        new(VideoCaptureAPIs.MSMF, "YUY2", VideoWriter.FourCC('Y', 'U', 'Y', '2'))
     ];
     private const byte VideoFrameType = 1;
     private const byte AudioFrameType = 2;
@@ -20,32 +24,64 @@ internal sealed class MediaCaptureService : IDisposable
     private const int AudioChannels = 1;
     private const int AudioBitsPerSample = 16;
     private const int AudioBufferMilliseconds = 20;
-    private readonly PairingClient session;
+    private const int BlackFramesBeforeProfileSwitch = 90;
+    private readonly PairingClient? session;
     private readonly int? cameraIndex;
+    private readonly string? cameraName;
     private readonly int? microphoneIndex;
+    private readonly SynchronizationContext? ownerContext;
     private readonly CancellationTokenSource cancellation = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly object statusLock = new();
     private readonly byte[] fallbackFrame;
-    private readonly HashSet<VideoCaptureAPIs> blackCameraBackends = new();
-    private string videoStatus = "Preparando video.";
-    private string audioStatus = "Preparando audio.";
-    private int cameraBackendIndex;
+    private readonly HashSet<int> blackCameraProfiles = new();
+    private readonly Stopwatch audioMeterClock = Stopwatch.StartNew();
+    private string videoStatus;
+    private string audioStatus;
+    private int cameraProfileIndex;
+    private int previewEnabled;
+    private string? windowsCaptureError;
+    private string? directShowCaptureError;
 
-    public MediaCaptureService(PairingClient session, int? cameraIndex, int? microphoneIndex)
+    public MediaCaptureService(
+        PairingClient? session,
+        int? cameraIndex,
+        string? cameraName,
+        int? microphoneIndex,
+        bool previewEnabled)
     {
         this.session = session;
         this.cameraIndex = cameraIndex;
+        this.cameraName = cameraName;
         this.microphoneIndex = microphoneIndex;
+        ownerContext = SynchronizationContext.Current;
+        this.previewEnabled = previewEnabled ? 1 : 0;
+        videoStatus = session is null && !previewEnabled
+            ? "Vista previa local apagada."
+            : "Preparando video.";
+        audioStatus = session is null ? "Preparando micrófono." : "Preparando audio.";
         fallbackFrame = CreateFallbackFrame();
     }
 
     public event Action<string>? StatusChanged;
+    public event Action<byte[]>? PreviewFrameAvailable;
+    public event Action<float>? AudioLevelChanged;
 
     public void Start()
     {
-        _ = Task.Run(() => CaptureVideoSafelyAsync(cancellation.Token));
-        _ = Task.Run(() => CaptureAudioSafelyAsync(cancellation.Token));
+        AudioLevelChanged?.Invoke(0);
+        var cancellationToken = cancellation.Token;
+        _ = Task.Run(() => CaptureVideoSafelyAsync(cancellationToken));
+        _ = Task.Run(() => CaptureAudioSafelyAsync(cancellationToken));
+    }
+
+    public void SetCameraPreviewEnabled(bool enabled)
+    {
+        Interlocked.Exchange(ref previewEnabled, enabled ? 1 : 0);
+        if (session is null)
+        {
+            SetVideoStatus(enabled ? "Iniciando vista previa local." : "Vista previa local apagada.");
+        }
     }
 
     public void Dispose()
@@ -56,71 +92,200 @@ internal sealed class MediaCaptureService : IDisposable
 
     private async Task CaptureVideoAsync(CancellationToken cancellationToken)
     {
+        var windowsCaptureAttempted = false;
+        var directShowCaptureAttempted = false;
         while (!cancellationToken.IsCancellationRequested)
         {
+            if (session is null && Volatile.Read(ref previewEnabled) == 0)
+            {
+                await Task.Delay(100, cancellationToken);
+                continue;
+            }
+
+            if (!windowsCaptureAttempted && !string.IsNullOrWhiteSpace(cameraName))
+            {
+                windowsCaptureAttempted = true;
+                try
+                {
+                    SetVideoStatus($"Iniciando captura nativa de Windows para «{cameraName}»...");
+                    await CaptureVideoWithWindowsMediaCaptureAsync(cameraName, cancellationToken);
+                    if (session is null && Volatile.Read(ref previewEnabled) == 0)
+                    {
+                        windowsCaptureAttempted = false;
+                        directShowCaptureAttempted = false;
+                        continue;
+                    }
+                    return;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception exception)
+                {
+                    windowsCaptureError = exception is ChannelClosedException
+                        {
+                            InnerException: not null
+                        } closedChannel
+                            ? closedChannel.InnerException?.Message ?? exception.Message
+                            : exception.Message;
+                    SetVideoStatus(
+                        $"La captura nativa de Windows no pudo iniciar «{cameraName}». Probando OpenCV.");
+                }
+            }
+
+            if (!directShowCaptureAttempted && !string.IsNullOrWhiteSpace(cameraName))
+            {
+                directShowCaptureAttempted = true;
+                try
+                {
+                    SetVideoStatus($"Iniciando DirectShow por nombre para «{cameraName}»...");
+                    await CaptureVideoWithDirectShowAsync(cameraName, cancellationToken);
+                    if (session is null && Volatile.Read(ref previewEnabled) == 0)
+                    {
+                        windowsCaptureAttempted = false;
+                        directShowCaptureAttempted = false;
+                        continue;
+                    }
+                    return;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception exception)
+                {
+                    directShowCaptureError = exception is ChannelClosedException
+                        {
+                            InnerException: not null
+                        } closedChannel
+                            ? closedChannel.InnerException?.Message ?? exception.Message
+                            : exception.Message;
+                    SetVideoStatus(
+                        $"DirectShow por nombre no pudo iniciar «{cameraName}». Probando OpenCV.");
+                }
+            }
+
             if (cameraIndex is null)
             {
-                SetVideoStatus("No hay cámara seleccionada; enviando una imagen genérica.");
-                await SendFallbackFramesAsync(fallbackFrame, cancellationToken);
+                if (session is null)
+                {
+                    SetVideoStatus("No hay cámara seleccionada para la vista previa.");
+                    if (Volatile.Read(ref previewEnabled) != 0)
+                    {
+                        PreviewFrameAvailable?.Invoke(fallbackFrame);
+                    }
+                    await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                }
+                else
+                {
+                    SetVideoStatus("No hay cámara seleccionada; enviando una imagen genérica.");
+                    await SendFallbackFramesAsync(fallbackFrame, cancellationToken);
+                }
                 continue;
             }
 
             var fallbackRequired = false;
-            var backend = CameraCaptureBackends[cameraBackendIndex];
+            var previewStopped = false;
+            var profile = CameraCaptureProfiles[cameraProfileIndex];
+            var backend = profile.Backend;
             try
             {
                 using var capture = new VideoCapture(cameraIndex.Value, backend);
                 if (!capture.IsOpened())
                 {
-                    SetVideoStatus($"No se pudo abrir la cámara con {backend}; probando otro backend.");
-                    AdvanceCameraBackend();
+                    SetVideoStatus(session is null
+                        ? $"No se pudo abrir la cámara para la vista previa con {backend}; probando otro backend."
+                        : $"No se pudo abrir la cámara con {backend}; probando otro backend.");
+                        AdvanceCameraProfile();
                     fallbackRequired = true;
                 }
                 else
                 {
-                    SetVideoStatus($"Capturando y enviando video mediante {backend}.");
+                        if (profile.FourCC is int fourCC && !capture.Set(VideoCaptureProperties.FourCC, fourCC))
+                        {
+                            SetVideoStatus(
+                                $"La cámara no aceptó el formato {profile.Name} con {backend}; comprobando la señal.");
+                        }
+
+                    SetVideoStatus(session is null
+                            ? $"Vista previa local mediante {backend} ({profile.Name})."
+                            : $"Capturando y enviando video mediante {backend} ({profile.Name}).");
 
                     using var frame = new Mat();
                     using var resized = new Mat();
                     var consecutiveBlackFrames = 0;
                     while (!cancellationToken.IsCancellationRequested)
                     {
+                        if (session is null && Volatile.Read(ref previewEnabled) == 0)
+                        {
+                            previewStopped = true;
+                            break;
+                        }
+
                         if (!capture.Read(frame) || frame.Empty())
                         {
-                            SetVideoStatus($"La cámara no entrega cuadros con {backend}; probando otro backend.");
-                            AdvanceCameraBackend();
+                            SetVideoStatus(session is null
+                                ? $"La cámara no entrega cuadros para la vista previa con {backend}; probando otro backend."
+                                : $"La cámara no entrega cuadros con {backend}; probando otro backend.");
+                            AdvanceCameraProfile();
                             fallbackRequired = true;
                             break;
                         }
 
                         Cv2.Resize(frame, resized, new OpenCvSharp.Size(640, 360));
                         var averageColor = Cv2.Mean(resized);
-                        if (averageColor.Val0 < 3 && averageColor.Val1 < 3 && averageColor.Val2 < 3)
+                        var isBlackFrame =
+                            averageColor.Val0 < 3 && averageColor.Val1 < 3 && averageColor.Val2 < 3;
+                        if (isBlackFrame)
                         {
                             consecutiveBlackFrames++;
-                            if (consecutiveBlackFrames == 15)
+                            if (consecutiveBlackFrames == 1)
                             {
-                                blackCameraBackends.Add(backend);
-                                SetVideoStatus(blackCameraBackends.Count == CameraCaptureBackends.Length
-                                    ? "La cámara entrega cuadros negros con ambos backends. Revisa el obturador y los permisos de cámara de Windows."
-                                    : $"La cámara entrega cuadros negros con {backend}; probando otro backend.");
-                                AdvanceCameraBackend();
+                                SetVideoStatus(
+                                    $"Cuadros negros con {backend} ({profile.Name}); esperando que se estabilice la cámara virtual.");
+                            }
+                            if (consecutiveBlackFrames == BlackFramesBeforeProfileSwitch)
+                            {
+                                blackCameraProfiles.Add(cameraProfileIndex);
+                                SetVideoStatus(blackCameraProfiles.Count == CameraCaptureProfiles.Length
+                                    ? "La cámara entrega cuadros negros con todos los backends y formatos probados. Revisa la compatibilidad de NVIDIA Broadcast con el capturador."
+                                    : $"La cámara entrega cuadros negros con {backend} ({profile.Name}); probando otra configuración.");
+                                AdvanceCameraProfile();
                                 fallbackRequired = true;
                                 break;
                             }
+
+                            if (Volatile.Read(ref previewEnabled) != 0)
+                            {
+                                PreviewFrameAvailable?.Invoke(fallbackFrame);
+                            }
+                            await SendFrameAsync(VideoFrameType, fallbackFrame, cancellationToken);
+                            await Task.Delay(66, cancellationToken);
+                            continue;
                         }
                         else
                         {
-                            if (consecutiveBlackFrames > 0)
+                            if (consecutiveBlackFrames > 0 ||
+                                windowsCaptureError is not null ||
+                                directShowCaptureError is not null)
                             {
-                                blackCameraBackends.Clear();
-                                SetVideoStatus($"Capturando y enviando video mediante {backend}.");
+                                blackCameraProfiles.Clear();
+                                windowsCaptureError = null;
+                                directShowCaptureError = null;
+                                SetVideoStatus(session is null
+                                    ? $"Vista previa local mediante {backend} ({profile.Name})."
+                                    : $"Capturando y enviando video mediante {backend} ({profile.Name}).");
                             }
                             consecutiveBlackFrames = 0;
                         }
 
                         if (Cv2.ImEncode(".jpg", resized, out var jpegFrame))
                         {
+                            if (Volatile.Read(ref previewEnabled) != 0)
+                            {
+                                PreviewFrameAvailable?.Invoke(jpegFrame);
+                            }
                             await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
                         }
 
@@ -130,8 +295,10 @@ internal sealed class MediaCaptureService : IDisposable
             }
             catch (OpenCVException exception)
             {
-                SetVideoStatus($"Cámara no disponible; enviando una imagen genérica. {exception.Message}");
-                AdvanceCameraBackend();
+                SetVideoStatus(session is null
+                    ? $"No se pudo abrir la cámara para la vista previa. {exception.Message}"
+                    : $"Cámara no disponible; enviando una imagen genérica. {exception.Message}");
+                AdvanceCameraProfile();
                 fallbackRequired = true;
             }
             catch (IOException exception)
@@ -142,21 +309,104 @@ internal sealed class MediaCaptureService : IDisposable
 
             if (fallbackRequired && !cancellationToken.IsCancellationRequested)
             {
+                if (Volatile.Read(ref previewEnabled) != 0)
+                {
+                    PreviewFrameAvailable?.Invoke(fallbackFrame);
+                }
                 await SendFrameAsync(VideoFrameType, fallbackFrame, cancellationToken);
             }
 
-            if (!cancellationToken.IsCancellationRequested)
+            if (previewStopped)
             {
-                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                windowsCaptureAttempted = false;
+                directShowCaptureAttempted = false;
+            }
+
+            if (!cancellationToken.IsCancellationRequested && !previewStopped)
+            {
+                await Task.Delay(
+                    fallbackRequired ? TimeSpan.FromMilliseconds(500) : TimeSpan.FromSeconds(2),
+                    cancellationToken);
             }
         }
 
     }
 
-    private void AdvanceCameraBackend()
+    private void AdvanceCameraProfile()
     {
-        cameraBackendIndex = (cameraBackendIndex + 1) % CameraCaptureBackends.Length;
+        cameraProfileIndex = (cameraProfileIndex + 1) % CameraCaptureProfiles.Length;
     }
+
+    private async Task CaptureVideoWithWindowsMediaCaptureAsync(
+        string selectedCameraName,
+        CancellationToken cancellationToken)
+    {
+        await using var camera = await WindowsMediaCaptureCamera.OpenAsync(
+            selectedCameraName,
+            ownerContext,
+            cancellationToken);
+        windowsCaptureError = null;
+        directShowCaptureError = null;
+        SetVideoStatus($"Capturando «{selectedCameraName}» mediante Windows Media Capture.");
+
+        while (!cancellationToken.IsCancellationRequested &&
+               (session is not null || Volatile.Read(ref previewEnabled) != 0))
+        {
+            using var frameTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            frameTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+            byte[] jpegFrame;
+            try
+            {
+                jpegFrame = await camera.ReadFrameAsync(frameTimeout.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException(
+                    $"Windows Media Capture no recibió cuadros de «{selectedCameraName}» en 15 segundos.");
+            }
+
+            if (Volatile.Read(ref previewEnabled) != 0)
+            {
+                PreviewFrameAvailable?.Invoke(jpegFrame);
+            }
+            await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
+        }
+    }
+
+    private async Task CaptureVideoWithDirectShowAsync(
+        string selectedCameraName,
+        CancellationToken cancellationToken)
+    {
+        using var camera = DirectShowMediaCaptureCamera.Open(selectedCameraName);
+        windowsCaptureError = null;
+        directShowCaptureError = null;
+        SetVideoStatus($"Capturando «{selectedCameraName}» mediante DirectShow por nombre.");
+
+        while (!cancellationToken.IsCancellationRequested &&
+               (session is not null || Volatile.Read(ref previewEnabled) != 0))
+        {
+            using var frameTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            frameTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+            byte[] jpegFrame;
+            try
+            {
+                jpegFrame = await camera.ReadFrameAsync(frameTimeout.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException(
+                    $"DirectShow no recibió cuadros de «{selectedCameraName}» en 15 segundos.");
+            }
+
+            if (Volatile.Read(ref previewEnabled) != 0)
+            {
+                PreviewFrameAvailable?.Invoke(jpegFrame);
+            }
+            await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
+        }
+    }
+
+    private sealed record CameraCaptureProfile(VideoCaptureAPIs Backend, string Name, int? FourCC);
 
     private async Task SendFallbackFramesAsync(byte[] fallbackFrame, CancellationToken cancellationToken)
     {
@@ -176,7 +426,9 @@ internal sealed class MediaCaptureService : IDisposable
         {
             if (microphoneIndex is null)
             {
-                SetAudioStatus("No hay micrófono seleccionado; enviando silencio.");
+                SetAudioStatus(session is null
+                    ? "No hay micrófono seleccionado para medir."
+                    : "No hay micrófono seleccionado; enviando silencio.");
                 await SendSilenceForRetryAsync(silence, cancellationToken);
                 continue;
             }
@@ -212,7 +464,9 @@ internal sealed class MediaCaptureService : IDisposable
                 };
                 input.RecordingStopped += (_, args) => stopped.TrySetResult(args.Exception);
                 input.StartRecording();
-                SetAudioStatus("Capturando y enviando audio.");
+                SetAudioStatus(session is null
+                    ? "Micrófono activo; midiendo nivel local."
+                    : "Capturando y enviando audio.");
 
                 using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(AudioBufferMilliseconds));
                 while (await timer.WaitForNextTickAsync(cancellationToken))
@@ -220,9 +474,13 @@ internal sealed class MediaCaptureService : IDisposable
                     if (stopped.Task.IsCompleted)
                     {
                         var exception = await stopped.Task;
-                        SetAudioStatus(exception is null
-                            ? "Micrófono desconectado; enviando silencio."
-                            : $"Micrófono desconectado; enviando silencio. {exception.Message}");
+                        SetAudioStatus(session is null
+                            ? exception is null
+                                ? "Micrófono desconectado; esperando señal."
+                                : $"Micrófono desconectado; esperando señal. {exception.Message}"
+                            : exception is null
+                                ? "Micrófono desconectado; enviando silencio."
+                                : $"Micrófono desconectado; enviando silencio. {exception.Message}");
                         retryAfterSilence = true;
                         break;
                     }
@@ -232,12 +490,18 @@ internal sealed class MediaCaptureService : IDisposable
                     {
                         chunkToSend = availableChunk;
                     }
-                    await SendFrameAsync(AudioFrameType, chunkToSend, cancellationToken);
+                    PublishAudioLevel(MeasureAudioLevel(chunkToSend));
+                    if (session is not null)
+                    {
+                        await SendFrameAsync(AudioFrameType, chunkToSend, cancellationToken);
+                    }
                 }
             }
             catch (MmException exception)
             {
-                SetAudioStatus($"Micrófono no disponible; enviando silencio. {exception.Message}");
+                SetAudioStatus(session is null
+                    ? $"Micrófono no disponible para medir. {exception.Message}"
+                    : $"Micrófono no disponible; enviando silencio. {exception.Message}");
                 retryAfterSilence = true;
             }
             catch (IOException exception)
@@ -321,21 +585,68 @@ internal sealed class MediaCaptureService : IDisposable
     {
         for (var index = 0; index < 100 && !cancellationToken.IsCancellationRequested; index++)
         {
-            await SendFrameAsync(AudioFrameType, silence, cancellationToken);
+            PublishAudioLevel(0);
+            if (session is not null)
+            {
+                await SendFrameAsync(AudioFrameType, silence, cancellationToken);
+            }
             await Task.Delay(AudioBufferMilliseconds, cancellationToken);
         }
     }
 
     private async Task SendFrameAsync(byte frameType, byte[] payload, CancellationToken cancellationToken)
     {
+        if (session is null)
+        {
+            return;
+        }
+
         var timestampMicroseconds = (long)(clock.ElapsedTicks * 1_000_000.0 / Stopwatch.Frequency);
         await session.SendMediaFrameAsync(frameType, timestampMicroseconds, payload, cancellationToken);
+    }
+
+    private void PublishAudioLevel(float level)
+    {
+        if (audioMeterClock.ElapsedMilliseconds < 50)
+        {
+            return;
+        }
+
+        audioMeterClock.Restart();
+        AudioLevelChanged?.Invoke(level);
+    }
+
+    private static float MeasureAudioLevel(byte[] samples)
+    {
+        var sampleCount = samples.Length / sizeof(short);
+        if (sampleCount == 0)
+        {
+            return 0;
+        }
+
+        double sumSquares = 0;
+        for (var offset = 0; offset < sampleCount * sizeof(short); offset += sizeof(short))
+        {
+            var sample = BitConverter.ToInt16(samples, offset) / 32768.0;
+            sumSquares += sample * sample;
+        }
+
+        var rootMeanSquare = Math.Sqrt(sumSquares / sampleCount);
+        return (float)Math.Clamp(rootMeanSquare * 8, 0, 1);
     }
 
     private void SetVideoStatus(string value)
     {
         lock (statusLock)
         {
+            if (!string.IsNullOrWhiteSpace(windowsCaptureError))
+            {
+                value = $"{value} Captura nativa: {windowsCaptureError}";
+            }
+            if (!string.IsNullOrWhiteSpace(directShowCaptureError))
+            {
+                value = $"{value} DirectShow por nombre: {directShowCaptureError}";
+            }
             videoStatus = value;
             StatusChanged?.Invoke($"{videoStatus} {audioStatus}");
         }
@@ -358,7 +669,7 @@ internal sealed class MediaCaptureService : IDisposable
             new Scalar(48, 48, 48));
         Cv2.PutText(
             image,
-            "Camera unavailable",
+            "Sin señal de cámara",
             new OpenCvSharp.Point(105, 190),
             HersheyFonts.HersheySimplex,
             1.0,

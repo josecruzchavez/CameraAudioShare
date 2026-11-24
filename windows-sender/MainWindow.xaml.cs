@@ -5,6 +5,7 @@ using System.Security;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using NAudio;
 using NAudio.Wave;
@@ -30,13 +31,17 @@ public partial class MainWindow : System.Windows.Window
     private SenderSettings settings = new();
     private string? settingsWarning;
     private bool updatingStartupCheckbox;
+    private bool updatingDevices;
+    private bool cameraPreviewEnabled;
     private PairingClient? pairingClient;
     private MediaCaptureService? mediaCapture;
     private CancellationTokenSource? connectCancellation;
     private DeviceIdentity? deviceIdentity;
     private ReceiverDiscoveryService? discoveryService;
     private ReceiverEndpoint? lastReceiver;
+    private ReceiverEndpoint? currentReceiver;
     private bool connectionAttemptInProgress;
+    private int connectionAttemptVersion;
     private readonly HashSet<string> rejectedReceiverIdentities = new(StringComparer.Ordinal);
     private readonly HashSet<string> rejectedReceiverNames = new(StringComparer.OrdinalIgnoreCase);
 
@@ -47,6 +52,7 @@ public partial class MainWindow : System.Windows.Window
         LoadDevices();
         LoadStartupSetting();
         Closing += MainWindow_Closing;
+        IsVisibleChanged += MainWindow_IsVisibleChanged;
         StartDiscovery();
     }
 
@@ -98,13 +104,21 @@ public partial class MainWindow : System.Windows.Window
             errors.Add($"No se pudieron enumerar los micrófonos: {exception.Message}");
         }
 
-        CameraSelector.ItemsSource = cameras;
-        MicrophoneSelector.ItemsSource = microphones;
-        CameraSelector.SelectedItem = FindSavedDevice(cameras, settings.CameraIndex, settings.CameraName)
-            ?? (settings.CameraIndex is null ? cameras.FirstOrDefault() : null);
-        MicrophoneSelector.SelectedItem = FindSavedDevice(
-            microphones, settings.MicrophoneIndex, settings.MicrophoneName)
-            ?? (settings.MicrophoneIndex is null ? microphones.FirstOrDefault() : null);
+        updatingDevices = true;
+        try
+        {
+            CameraSelector.ItemsSource = cameras;
+            MicrophoneSelector.ItemsSource = microphones;
+            CameraSelector.SelectedItem = FindSavedDevice(cameras, settings.CameraIndex, settings.CameraName)
+                ?? (settings.CameraIndex is null ? cameras.FirstOrDefault() : null);
+            MicrophoneSelector.SelectedItem = FindSavedDevice(
+                microphones, settings.MicrophoneIndex, settings.MicrophoneName)
+                ?? (settings.MicrophoneIndex is null ? microphones.FirstOrDefault() : null);
+        }
+        finally
+        {
+            updatingDevices = false;
+        }
 
         var status = errors.Count > 0
             ? string.Join(Environment.NewLine, errors)
@@ -208,6 +222,90 @@ public partial class MainWindow : System.Windows.Window
     private void RefreshDevices_Click(object sender, System.Windows.RoutedEventArgs e)
     {
         LoadDevices();
+        RestartCaptureForCurrentSelection();
+    }
+
+    private void CopyDiagnostics_Click(object sender, System.Windows.RoutedEventArgs e)
+    {
+        var diagnostics = string.Join(
+            Environment.NewLine,
+            $"Conexión: {ConnectionStatusText.Text}",
+            $"Captura: {MediaStatusText.Text}",
+            $"Estado: {StatusText.Text}");
+        try
+        {
+            System.Windows.Clipboard.SetText(diagnostics);
+            StatusText.Text = "Mensajes copiados al portapapeles.";
+        }
+        catch (Exception exception) when (
+            exception is ExternalException or InvalidOperationException or ThreadStateException)
+        {
+            StatusText.Text = $"No se pudieron copiar los mensajes: {exception.Message}";
+        }
+    }
+
+    private void CaptureDevice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (IsLoaded && !updatingDevices)
+        {
+            RestartCaptureForCurrentSelection();
+        }
+    }
+
+    private void CameraPreviewButton_Click(object sender, System.Windows.RoutedEventArgs e)
+    {
+        if (CameraSelector.SelectedItem is not CaptureDevice)
+        {
+            CameraPreviewStatus("Selecciona una cámara detectada para probarla.");
+            return;
+        }
+
+        cameraPreviewEnabled = !cameraPreviewEnabled;
+        CameraPreviewButton.Content = cameraPreviewEnabled ? "Ocultar vista previa" : "Ver vista previa";
+        if (cameraPreviewEnabled)
+        {
+            CameraPreviewStatus("Iniciando vista previa local...");
+        }
+        else
+        {
+            CameraPreviewImage.Source = null;
+            CameraPreviewImage.Visibility = Visibility.Collapsed;
+            CameraPreviewPlaceholder.Text = "La vista previa está apagada";
+            CameraPreviewPlaceholder.Visibility = Visibility.Visible;
+        }
+
+        if (mediaCapture is null)
+        {
+            RestartCaptureForCurrentSelection();
+        }
+        else
+        {
+            mediaCapture.SetCameraPreviewEnabled(cameraPreviewEnabled);
+        }
+    }
+
+    private void CameraPreviewStatus(string message)
+    {
+        CameraPreviewPlaceholder.Text = message;
+        CameraPreviewPlaceholder.Visibility = Visibility.Visible;
+        CameraPreviewImage.Visibility = Visibility.Collapsed;
+        CameraPreviewImage.Source = null;
+    }
+
+    private void MainWindow_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (IsVisible)
+        {
+            RestartCaptureForCurrentSelection();
+            return;
+        }
+
+        if (pairingClient is null || pairingClient.IsDisconnected)
+        {
+            mediaCapture?.Dispose();
+            mediaCapture = null;
+            UpdateMicrophoneLevel(0);
+        }
     }
 
     private void StartDiscovery()
@@ -249,6 +347,7 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
+        var attemptVersion = connectionAttemptVersion;
         connectionAttemptInProgress = true;
         ConnectionStatusText.Text = $"Mac «{endpoint.Name}» detectada. Verificando identidad...";
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -262,12 +361,18 @@ public partial class MainWindow : System.Windows.Window
                 settings.TrustedReceiverPublicKey,
                 ApproveReceiverAsync,
                 cancellation.Token);
+            if (attemptVersion != connectionAttemptVersion)
+            {
+                session.Dispose();
+                return;
+            }
             if (session.IsDisconnected)
             {
                 session.Dispose();
                 throw new IOException("El receptor cerró la conexión durante el emparejamiento.");
             }
             pairingClient = session;
+            currentReceiver = endpoint;
             session.Disconnected += () => Dispatcher.BeginInvoke(() => HandleDisconnection(session));
             settings.TrustedReceiverPublicKey = Convert.ToBase64String(session.ReceiverPublicKey);
             try
@@ -289,7 +394,10 @@ public partial class MainWindow : System.Windows.Window
                 or CryptographicException or System.Text.Json.JsonException or FormatException
                 or OperationCanceledException or InvalidOperationException)
         {
-            ConnectionStatusText.Text = $"Esperando una conexión con la Mac: {exception.Message}";
+            if (attemptVersion == connectionAttemptVersion)
+            {
+                ConnectionStatusText.Text = $"Esperando una conexión con la Mac: {exception.Message}";
+            }
         }
         finally
         {
@@ -314,17 +422,12 @@ public partial class MainWindow : System.Windows.Window
             Activate();
         }
 
-        var title = identityChanged ? "Cambió la identidad de la Mac" : "¿Confiar en esta Mac?";
-        var message = identityChanged
-            ? $"La identidad de «{receiverName}» es distinta de la Mac emparejada anteriormente.\nHuella: {fingerprint}\n\n¿Deseas confiar en ella?"
-            : $"Se encontró «{receiverName}» en la red local.\nHuella: {fingerprint}\n\n¿Es tu Mac? Si la apruebas, la conexión será automática en adelante.";
-        var result = System.Windows.MessageBox.Show(
-            this,
-            message,
-            title,
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-        if (result == MessageBoxResult.Yes)
+        var dialog = new ReceiverApprovalWindow(receiverName, fingerprint, identityChanged)
+        {
+            Owner = this
+        };
+        var approved = dialog.ShowDialog() == true;
+        if (approved)
         {
             return Task.FromResult(true);
         }
@@ -346,10 +449,51 @@ public partial class MainWindow : System.Windows.Window
         mediaCapture = null;
         MediaStatusText.Text = "Transmisión detenida; esperando la reconexión.";
         pairingClient = null;
+        currentReceiver = null;
         ConnectionStatusText.Text = "Conexión perdida. Buscando de nuevo el receptor...";
+        if (IsVisible)
+        {
+            StartLocalMonitoring();
+        }
         if (lastReceiver is not null && !connectionAttemptInProgress)
         {
             _ = ConnectAutomaticallyAsync(lastReceiver);
+        }
+    }
+
+    private void ChangeReceiver_Click(object sender, System.Windows.RoutedEventArgs e)
+    {
+        var receiverToForget = currentReceiver ?? lastReceiver;
+        connectionAttemptVersion++;
+        connectCancellation?.Cancel();
+
+        var previousSession = pairingClient;
+        pairingClient = null;
+        previousSession?.Dispose();
+        mediaCapture?.Dispose();
+        mediaCapture = null;
+        currentReceiver = null;
+        settings.TrustedReceiverPublicKey = null;
+        lastReceiver = null;
+        UpdateMicrophoneLevel(0);
+        MediaStatusText.Text = "Transmisión detenida; esperando otra Mac.";
+
+        try
+        {
+            SaveSettings();
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            StatusText.Text = $"No se pudo olvidar la identidad guardada de la Mac: {exception.Message}";
+        }
+
+        ConnectionStatusText.Text = receiverToForget is null
+            ? "Identidad guardada eliminada. Buscando una Mac..."
+            : $"Conexión con «{receiverToForget.Name}» eliminada. Confirma la Mac que quieras enlazar.";
+        if (IsVisible)
+        {
+            StartLocalMonitoring();
         }
     }
 
@@ -388,10 +532,7 @@ public partial class MainWindow : System.Windows.Window
             SaveSettings();
             StatusText.Text = $"Selección guardada: {camera.Name} y {microphone.Name}.";
             settingsWarning = null;
-            if (pairingClient is { IsDisconnected: false } session)
-            {
-                StartMediaCapture(session);
-            }
+            RestartCaptureForCurrentSelection();
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -408,9 +549,32 @@ public partial class MainWindow : System.Windows.Window
         File.WriteAllText(settingsPath, JsonSerializer.Serialize(settings));
     }
 
+    private void StartLocalMonitoring()
+    {
+        StartCaptureService(session: null, persistSelection: false);
+    }
+
     private void StartMediaCapture(PairingClient session)
     {
+        StartCaptureService(session, persistSelection: true);
+    }
+
+    private void RestartCaptureForCurrentSelection()
+    {
+        if (pairingClient is { IsDisconnected: false } session)
+        {
+            StartCaptureService(session, persistSelection: false);
+        }
+        else
+        {
+            StartLocalMonitoring();
+        }
+    }
+
+    private void StartCaptureService(PairingClient? session, bool persistSelection)
+    {
         mediaCapture?.Dispose();
+        mediaCapture = null;
         var camera = CameraSelector.SelectedItem as CaptureDevice;
         var microphone = MicrophoneSelector.SelectedItem as CaptureDevice;
         if (camera is not null)
@@ -424,14 +588,17 @@ public partial class MainWindow : System.Windows.Window
             settings.MicrophoneName = microphone.Name;
         }
 
-        try
+        if (persistSelection)
         {
-            SaveSettings();
-        }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            StatusText.Text = $"No se pudo guardar la selección actual: {exception.Message}";
+            try
+            {
+                SaveSettings();
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                StatusText.Text = $"No se pudo guardar la selección actual: {exception.Message}";
+            }
         }
 
         try
@@ -439,7 +606,9 @@ public partial class MainWindow : System.Windows.Window
             var captureService = new MediaCaptureService(
                 session,
                 camera?.Index ?? settings.CameraIndex,
-                microphone?.Index ?? settings.MicrophoneIndex);
+                camera?.Name ?? settings.CameraName,
+                microphone?.Index ?? settings.MicrophoneIndex,
+                cameraPreviewEnabled);
             mediaCapture = captureService;
             captureService.StatusChanged += message =>
             {
@@ -455,15 +624,80 @@ public partial class MainWindow : System.Windows.Window
                     });
                 }
             };
+            captureService.PreviewFrameAvailable += frame =>
+            {
+                if (!Dispatcher.HasShutdownStarted)
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (ReferenceEquals(mediaCapture, captureService) && cameraPreviewEnabled)
+                        {
+                            ShowCameraFrame(frame);
+                        }
+                    });
+                }
+            };
+            captureService.AudioLevelChanged += level =>
+            {
+                if (!Dispatcher.HasShutdownStarted)
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (ReferenceEquals(mediaCapture, captureService))
+                        {
+                            UpdateMicrophoneLevel(level);
+                        }
+                    });
+                }
+            };
             captureService.Start();
         }
         catch (Exception exception) when (
-            exception is OpenCVException or InvalidOperationException)
+            exception is OpenCVException or InvalidOperationException or ArgumentException)
         {
             mediaCapture?.Dispose();
             mediaCapture = null;
-            MediaStatusText.Text = $"No se pudo iniciar la captura: {exception.Message}";
+            MediaStatusText.Text = $"No se pudo iniciar la captura local: {exception.Message}";
+            UpdateMicrophoneLevel(0);
+            if (cameraPreviewEnabled)
+            {
+                CameraPreviewStatus($"No se pudo iniciar la cámara: {exception.Message}");
+            }
         }
+    }
+
+    private void ShowCameraFrame(byte[] frame)
+    {
+        try
+        {
+            using var stream = new MemoryStream(frame, writable: false);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            CameraPreviewImage.Source = image;
+            CameraPreviewImage.Visibility = Visibility.Visible;
+            CameraPreviewPlaceholder.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception exception) when (
+            exception is IOException or FormatException or NotSupportedException)
+        {
+            CameraPreviewStatus($"No se pudo mostrar la imagen de la cámara: {exception.Message}");
+        }
+    }
+
+    private void UpdateMicrophoneLevel(float level)
+    {
+        var percentage = Math.Clamp(level * 100, 0, 100);
+        MicrophoneLevelBar.Value = percentage;
+        MicrophoneLevelText.Text = percentage >= 3
+            ? $"Señal recibida: {percentage:0}%"
+            : "Esperando señal...";
+        MicrophoneLevelText.Foreground = percentage >= 3
+            ? System.Windows.Media.Brushes.ForestGreen
+            : System.Windows.Media.Brushes.Gray;
     }
 
     private static CaptureDevice? FindSavedDevice(

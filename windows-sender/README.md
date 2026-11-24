@@ -1,9 +1,13 @@
 # GDW-ShareCameraAudio para Windows
 
 Aplicación para Windows 10/11. Permite elegir y guardar una cámara y un
-micrófono. Al cerrar la ventana permanece en el área de notificación; desde
-allí se puede volver a abrir o salir. La opción de inicio automático ejecuta
-la aplicación oculta al iniciar sesión.
+micrófono, abrir una vista previa local de la cámara con el botón del ojo y
+comprobar la señal de entrada del micrófono con un medidor en vivo. Estas
+pruebas locales funcionan sin conectar la Mac. Al apagar el preview sin una
+transmisión activa, la cámara se libera; al transmitir a la Mac, la captura
+continúa aunque el preview local esté apagado. Al cerrar la ventana permanece
+en el área de notificación; desde allí se puede volver a abrir o salir. La opción
+de inicio automático ejecuta la aplicación oculta al iniciar sesión.
 
 ## Ejecutar
 
@@ -16,20 +20,34 @@ dotnet run --project ShareCameraAudioSender.csproj
 La app enumera cámaras mediante OpenCvSharp y obtiene sus nombres desde
 DirectShow; los micrófonos se enumeran mediante NAudio. La selección y la
 identidad confiable de la Mac se guardan en `%AppData%\GDW\ShareCameraAudio\settings.json`.
+Si usas NVIDIA Broadcast, selecciona en la lista la cámara o el micrófono
+virtual de NVIDIA Broadcast para probar y transmitir la señal ya procesada.
+La vista previa de la cámara y el medidor muestran la misma captura local que
+se envía cuando la Mac está conectada.
+Si la vista previa local funciona y el medidor reacciona al hablar, pero la Mac
+no recibe video o audio, la captura de Windows sí está generando señal y conviene
+revisar la recepción en macOS. Si alguna prueba local falla, revisa el dispositivo
+seleccionado, NVIDIA Broadcast y los permisos de privacidad de Windows.
 
 El emisor busca el receptor automáticamente en la red local. En el primer
 emparejamiento, Windows pide confirmar la Mac y el receptor pide aprobar la PC.
 Después de aprobar ambos equipos una vez, se conectan y reconectan
 automáticamente. Ambos deben estar en la misma red local.
+Para emparejar otra Mac, usa «Cambiar Mac» en la sección de conexión; la app
+desconecta y olvida la identidad guardada. Confirma la Mac que quieras enlazar;
+si aparece la anterior y deseas usar otra, rechaza esa solicitud para continuar
+la búsqueda.
 
 Al establecer la conexión segura, la captura y transmisión empiezan
 automáticamente. El video se envía como JPEG a 640 × 360 y hasta 15 cuadros por
 segundo; el audio se envía como PCM mono de 48 kHz y 16 bits. Si falta o se
 desconecta la cámara, se envía una imagen genérica; si falta el micrófono, se
 envía silencio. El receptor Mac muestra la vista previa y el estado de recepción.
-La captura prueba DirectShow y cambia a Media Foundation si recibe cuadros
-negros; si ambos backends reportan negro, revisa los permisos de cámara y el
-obturador físico.
+La captura intenta primero Windows Media Capture y luego abre el filtro
+DirectShow por su nombre exacto; esto permite probar cámaras virtuales que no
+aparecen en la enumeración de Media Capture. Si ambas rutas no están disponibles,
+recurre a OpenCV y prueba DirectShow y Media Foundation con los formatos
+predeterminado, MJPG y YUY2.
 
 Esta etapa aún no instala dispositivos virtuales en macOS, por lo que la cámara
 y el micrófono todavía no aparecen como opciones en Zoom, FaceTime u otras apps.
