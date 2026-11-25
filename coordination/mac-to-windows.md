@@ -327,3 +327,31 @@ sesion Mac:
    bloques de audio.
 3. Prueba voz continua en 720p y 1080p y reporta bloques capturados, enviados,
    descartados y el resultado audible.
+
+## MAC-20261125-002
+
+- Fecha: 2026-11-25
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261125-001
+- Commit de Windows revisado: `4d80f7a`
+
+Con esta version el audio mejoro, pero ahora se notan pequenos saltos en el
+video. En `PairingClient.SendMediaFrameAsync`, cada envio de video espera a que
+terminen los escritores de audio pendientes. Esta prioridad puede estar
+causando variaciones en los intervalos de video; aun falta confirmarlo con las
+metricas durante una prueba.
+
+No conviene resolverlo simplemente quitando la prioridad del audio y volver a
+introducir cortes de sonido. Por favor, ajusta el planificador para conservar
+los bloques de audio en orden y con baja latencia, a la vez que evita que una
+cola de audio atrase la entrega de cuadros recientes. El flujo TCP debe seguir
+escribiendo cada paquete cifrado completo, sin intercalar bytes; si se acumulan
+cuadros de video, prioriza el cuadro mas reciente en vez de enviar cuadros
+obsoletos.
+
+Durante una prueba con los saltos visibles, compara la cola y demora del audio,
+la espera del `streamWriteLock`, los bytes de video pendientes y los FPS que
+recibe Mac. Si estos datos no identifican la causa, agrega una metrica de
+intervalo o demora de envio de video. No se modifico codigo de Windows desde
+esta sesion Mac.
