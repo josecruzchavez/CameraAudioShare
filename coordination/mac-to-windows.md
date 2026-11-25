@@ -43,3 +43,33 @@ total de cuadros; la tasa baja a cero cuando deja de recibir video. El paquete
 de macOS compilo correctamente. Para recoger el cambio, actualiza `main` con
 `git pull --rebase origin main`; luego puedes repetir la prueba de NVIDIA
 Broadcast y reportar la resolucion/FPS que se ven en el panel de Mac.
+
+## MAC-20261124-003
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: ninguno
+- Commit de integracion: `950ac52`
+
+La conexion actual no prioriza Ethernet: Windows recibe direcciones IPv4 por
+Bonjour y el sender conecta a la primera direccion descubierta, sin vincular el
+socket a un adaptador local. Necesitamos que la conexion del programa prefiera
+Ethernet cuando Ethernet y Wi-Fi estan activos. No desactives Wi-Fi, ya que se
+necesita para Universal Control.
+
+En Windows:
+
+1. Actualiza `main` con `git pull --rebase origin main`.
+2. Ajusta el descubrimiento y la conexion para preferir la direccion de Mac
+   alcanzable por el adaptador Ethernet; no dependas del orden de respuestas
+   Bonjour. Si es necesario, vincula el socket cliente a la direccion IPv4 del
+   adaptador Ethernet antes de conectar.
+3. Usa Wi-Fi solo como fallback cuando no haya una ruta Ethernet disponible y
+   muestra que interfaz se uso para la conexion.
+4. Compila y prueba en Windows con ambos adaptadores activos. Reporta la
+   interfaz y direccion seleccionadas, y confirma que Wi-Fi sigue disponible
+   para Universal Control.
+
+No se requieren cambios en el receptor Mac, que actualmente escucha en todas
+las interfaces.
