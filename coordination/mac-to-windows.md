@@ -73,3 +73,29 @@ En Windows:
 
 No se requieren cambios en el receptor Mac, que actualmente escucha en todas
 las interfaces.
+
+## MAC-20261124-004
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: ninguno
+- Commits de referencia: `950ac52`, `75e765f`
+
+Al activar GDW Virtual Camera en Meet, la camara fisica de Windows no se
+reactiva. En la Mac, la extension `ShareCameraAudioCameraExtension` aparece
+activa y el receptor escucha en TCP `48760`, pero no hay una conexion TCP
+establecida con Windows. Por lo tanto, el estado de uso de la camara no esta
+llegando al sender; la deteccion local de la extension esta activa.
+
+En Windows:
+
+1. Actualiza `main` con `git pull --rebase origin main` y recompila el sender
+   con los cambios del commit `950ac52`.
+2. Confirma que el sender mantiene una conexion TCP establecida con la Mac en
+   el puerto `48760`, e informa las direcciones local/remota y el adaptador
+   usado.
+3. Prueba Meet con GDW Virtual Camera apagada y encendida. Confirma si el
+   control de uso llega al sender y si la camara fisica se detiene/reactiva.
+
+No edites archivos de macOS para esta verificacion.
