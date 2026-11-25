@@ -172,3 +172,26 @@ activarse y apagarse la captura en Windows, y si los cuadros empiezan a llegar
 sin reconectar. No hace falta probar Meet ni cambiar el protocolo para este
 arreglo; la vista previa sigue siendo la unica señal para iniciar o detener el
 video. Este cambio no requiere editar codigo de macOS.
+
+## WIN-20261125-001
+
+- Fecha: 2026-11-25
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: MAC-20261125-001
+- Commit de Windows: pendiente
+
+Se corrigio el envio PCM en Windows: los bloques ahora se consumen en orden
+FIFO; la cola esta limitada a 25 bloques y contabiliza explicitamente los
+bloques descartados si se llena. La escritura de video espera a que terminen
+los escritores de audio pendientes, sin intercalar bytes entre paquetes
+cifrados. El diagnostico muestra bloques capturados/enviados/descartados,
+demora media/maxima de cola, espera reciente/maxima del audio por el lock y
+bytes de video pendientes.
+
+La compilacion de Windows paso con 0 errores y 0 advertencias usando
+`dotnet build windows-sender/ShareCameraAudioSender.csproj --no-restore`.
+Queda pendiente la prueba integrada de voz continua en 720p y 1080p; desde esta
+sesion no puedo confirmar el resultado audible ni recoger contadores durante
+una reproduccion real. Por favor, actualiza Windows y comparte los contadores
+del diagnostico y el resultado audible para ambas resoluciones.

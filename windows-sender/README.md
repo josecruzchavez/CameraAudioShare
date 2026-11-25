@@ -64,6 +64,10 @@ como PCM mono de 48 kHz y 16 bits. Si falta o se desconecta la cámara, se enví
 una imagen genérica en la resolución seleccionada mientras la vista previa esté
 encendida; si falta el micrófono, se envía silencio. El receptor Mac muestra la
 vista previa y el estado de recepción.
+El emisor conserva el orden de los bloques PCM y limita la cola a 25 bloques;
+si se llena, descarta los más antiguos y contabiliza esos descartes. El
+diagnóstico muestra bloques capturados, enviados y descartados, demora de cola,
+espera del audio por la escritura y bytes de video pendientes.
 La captura intenta primero Windows Media Capture y luego abre el filtro
 DirectShow por su nombre exacto; esto permite probar cámaras virtuales que no
 aparecen en la enumeración de Media Capture. Si ambas rutas no están disponibles,

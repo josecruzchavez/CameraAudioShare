@@ -14,6 +14,8 @@ internal sealed class PairingClient : IDisposable
 {
     private const int MaximumHandshakeLineLength = 4096;
     private const int CameraControlBodyLength = 34;
+    private const byte VideoFrameType = 1;
+    private const byte AudioFrameType = 2;
     private const byte WindowsPreviewStateFrameType = 3;
     private static readonly byte[] ServerHelloLabel = Encoding.UTF8.GetBytes(
         "GDW-ShareCameraAudio server hello v2\n");
@@ -25,10 +27,16 @@ internal sealed class PairingClient : IDisposable
     private readonly byte[] sessionKey;
     private readonly CancellationTokenSource disconnectMonitoring = new();
     private readonly SemaphoreSlim streamWriteLock = new(1, 1);
+    private readonly object audioWritePriorityLock = new();
     private readonly Stopwatch sessionClock = Stopwatch.StartNew();
+    private TaskCompletionSource<bool> audioWritersDrained = CreateCompletedSignal();
     private int disconnectReported;
+    private int pendingAudioWriters;
     private int remotePreviewEnabled;
     private long nextSequence;
+    private long pendingVideoBytes;
+    private long lastAudioWriteLockWaitTicks;
+    private long maxAudioWriteLockWaitTicks;
     private ulong lastCameraControlSequence;
 
     private PairingClient(
@@ -58,6 +66,11 @@ internal sealed class PairingClient : IDisposable
     public event Action<bool>? CameraPreviewChanged;
     public bool IsDisconnected => Volatile.Read(ref disconnectReported) != 0;
     public bool RemotePreviewEnabled => Volatile.Read(ref remotePreviewEnabled) != 0;
+    public long PendingVideoBytes => Interlocked.Read(ref pendingVideoBytes);
+    public TimeSpan LastAudioWriteLockWait =>
+        TimeSpan.FromTicks(Interlocked.Read(ref lastAudioWriteLockWaitTicks));
+    public TimeSpan MaxAudioWriteLockWait =>
+        TimeSpan.FromTicks(Interlocked.Read(ref maxAudioWriteLockWaitTicks));
 
     public async Task SendMediaFrameAsync(
         byte mediaType,
@@ -65,9 +78,32 @@ internal sealed class PairingClient : IDisposable
         byte[] payload,
         CancellationToken cancellationToken)
     {
-        await streamWriteLock.WaitAsync(cancellationToken);
+        var isAudio = mediaType == AudioFrameType;
+        var isVideo = mediaType == VideoFrameType;
+        if (isAudio)
+        {
+            RegisterAudioWriter();
+        }
+        if (isVideo)
+        {
+            Interlocked.Add(ref pendingVideoBytes, payload.Length);
+        }
+
+        var lockWaitStarted = Stopwatch.GetTimestamp();
+        var lockAcquired = false;
         try
         {
+            if (isVideo)
+            {
+                await WaitForAudioWritersAsync(cancellationToken);
+            }
+            await streamWriteLock.WaitAsync(cancellationToken);
+            lockAcquired = true;
+            if (isAudio)
+            {
+                RecordAudioWriteLockWait(Stopwatch.GetElapsedTime(lockWaitStarted));
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             var encryptedLength = payload.Length;
             var bodyLength = 17 + encryptedLength + 16;
@@ -101,8 +137,89 @@ internal sealed class PairingClient : IDisposable
         }
         finally
         {
-            streamWriteLock.Release();
+            if (lockAcquired)
+            {
+                streamWriteLock.Release();
+            }
+            if (isAudio)
+            {
+                UnregisterAudioWriter();
+            }
+            if (isVideo)
+            {
+                Interlocked.Add(ref pendingVideoBytes, -payload.Length);
+            }
         }
+    }
+
+    private void RegisterAudioWriter()
+    {
+        lock (audioWritePriorityLock)
+        {
+            if (pendingAudioWriters == 0)
+            {
+                audioWritersDrained = new TaskCompletionSource<bool>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            pendingAudioWriters++;
+        }
+    }
+
+    private void UnregisterAudioWriter()
+    {
+        lock (audioWritePriorityLock)
+        {
+            pendingAudioWriters--;
+            if (pendingAudioWriters == 0)
+            {
+                audioWritersDrained.TrySetResult(true);
+            }
+        }
+    }
+
+    private async Task WaitForAudioWritersAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task waitTask;
+            lock (audioWritePriorityLock)
+            {
+                if (pendingAudioWriters == 0)
+                {
+                    return;
+                }
+                waitTask = audioWritersDrained.Task;
+            }
+            await waitTask.WaitAsync(cancellationToken);
+        }
+    }
+
+    private void RecordAudioWriteLockWait(TimeSpan wait)
+    {
+        Interlocked.Exchange(ref lastAudioWriteLockWaitTicks, wait.Ticks);
+
+        var waitTicks = wait.Ticks;
+        var maxWaitTicks = Interlocked.Read(ref maxAudioWriteLockWaitTicks);
+        while (waitTicks > maxWaitTicks)
+        {
+            var previousMax = Interlocked.CompareExchange(
+                ref maxAudioWriteLockWaitTicks,
+                waitTicks,
+                maxWaitTicks);
+            if (previousMax == maxWaitTicks)
+            {
+                break;
+            }
+            maxWaitTicks = previousMax;
+        }
+    }
+
+    private static TaskCompletionSource<bool> CreateCompletedSignal()
+    {
+        var signal = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        signal.SetResult(true);
+        return signal;
     }
 
     public Task SendWindowsPreviewStateAsync(bool enabled, CancellationToken cancellationToken)

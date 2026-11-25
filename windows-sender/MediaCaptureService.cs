@@ -24,6 +24,7 @@ internal sealed class MediaCaptureService : IDisposable
     private const int AudioChannels = 1;
     private const int AudioBitsPerSample = 16;
     private const int AudioBufferMilliseconds = 20;
+    private const int AudioChunkCapacity = 25;
     private const int BlackFramesBeforeProfileSwitch = 90;
     private const int VideoFrameRate = 60;
     private static readonly TimeSpan VideoFrameInterval =
@@ -41,17 +42,27 @@ internal sealed class MediaCaptureService : IDisposable
     private readonly byte[] fallbackFrame;
     private readonly HashSet<int> blackCameraProfiles = new();
     private readonly Stopwatch audioMeterClock = Stopwatch.StartNew();
+    private readonly Stopwatch audioDiagnosticsClock = Stopwatch.StartNew();
     private readonly Stopwatch captureMetricsClock = new();
     private string videoStatus;
     private string audioStatus;
+    private string audioDiagnosticsStatus = string.Empty;
     private string? captureMetricsBackend;
     private int captureMetricsWidth;
     private int captureMetricsHeight;
     private int captureMetricsFrameCount;
     private int cameraProfileIndex;
     private int previewEnabled;
+    private long audioCapturedBlocks;
+    private long audioSentBlocks;
+    private long audioDroppedBlocks;
+    private long audioQueueDelayTotalTicks;
+    private long audioQueueDelaySamples;
+    private long audioMaxQueueDelayTicks;
     private string? windowsCaptureError;
     private string? directShowCaptureError;
+
+    private readonly record struct AudioChunk(byte[] Samples, long CapturedTimestamp);
 
     public MediaCaptureService(
         PairingClient? session,
@@ -498,12 +509,14 @@ internal sealed class MediaCaptureService : IDisposable
                 continue;
             }
 
-            var chunks = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(4)
-            {
-                FullMode = BoundedChannelFullMode.DropOldest,
-                SingleReader = true,
-                SingleWriter = false
-            });
+            var chunks = Channel.CreateBounded<AudioChunk>(
+                new BoundedChannelOptions(AudioChunkCapacity)
+                {
+                    FullMode = BoundedChannelFullMode.DropOldest,
+                    SingleReader = true,
+                    SingleWriter = false
+                },
+                _ => Interlocked.Increment(ref audioDroppedBlocks));
             var stopped = new TaskCompletionSource<Exception?>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
             WaveInEvent? input = null;
@@ -525,41 +538,50 @@ internal sealed class MediaCaptureService : IDisposable
                     }
                     var chunk = new byte[args.BytesRecorded];
                     Buffer.BlockCopy(args.Buffer, 0, chunk, 0, args.BytesRecorded);
-                    chunks.Writer.TryWrite(chunk);
+                    Interlocked.Increment(ref audioCapturedBlocks);
+                    if (!chunks.Writer.TryWrite(new AudioChunk(chunk, Stopwatch.GetTimestamp())))
+                    {
+                        Interlocked.Increment(ref audioDroppedBlocks);
+                    }
                 };
-                input.RecordingStopped += (_, args) => stopped.TrySetResult(args.Exception);
+                input.RecordingStopped += (_, args) =>
+                {
+                    stopped.TrySetResult(args.Exception);
+                    chunks.Writer.TryComplete();
+                };
                 input.StartRecording();
                 SetAudioStatus(session is null
                     ? "Micrófono activo; midiendo nivel local."
                     : "Capturando y enviando audio.");
 
-                using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(AudioBufferMilliseconds));
-                while (await timer.WaitForNextTickAsync(cancellationToken))
+                while (await chunks.Reader.WaitToReadAsync(cancellationToken))
                 {
-                    if (stopped.Task.IsCompleted)
+                    while (chunks.Reader.TryRead(out var chunk))
                     {
-                        var exception = await stopped.Task;
-                        SetAudioStatus(session is null
-                            ? exception is null
-                                ? "Micrófono desconectado; esperando señal."
-                                : $"Micrófono desconectado; esperando señal. {exception.Message}"
-                            : exception is null
-                                ? "Micrófono desconectado; enviando silencio."
-                                : $"Micrófono desconectado; enviando silencio. {exception.Message}");
-                        retryAfterSilence = true;
-                        break;
+                        var queueDelay = Stopwatch.GetElapsedTime(chunk.CapturedTimestamp);
+                        RecordAudioQueueDelay(queueDelay);
+                        PublishAudioLevel(MeasureAudioLevel(chunk.Samples));
+                        PublishAudioDiagnostics(chunks.Reader.Count);
+                        if (session is not null)
+                        {
+                            await SendFrameAsync(AudioFrameType, chunk.Samples, cancellationToken);
+                            Interlocked.Increment(ref audioSentBlocks);
+                            PublishAudioDiagnostics(chunks.Reader.Count);
+                        }
                     }
+                }
 
-                    var chunkToSend = silence;
-                    while (chunks.Reader.TryRead(out var availableChunk))
-                    {
-                        chunkToSend = availableChunk;
-                    }
-                    PublishAudioLevel(MeasureAudioLevel(chunkToSend));
-                    if (session is not null)
-                    {
-                        await SendFrameAsync(AudioFrameType, chunkToSend, cancellationToken);
-                    }
+                if (stopped.Task.IsCompleted)
+                {
+                    var exception = await stopped.Task;
+                    SetAudioStatus(session is null
+                        ? exception is null
+                            ? "Micrófono desconectado; esperando señal."
+                            : $"Micrófono desconectado; esperando señal. {exception.Message}"
+                        : exception is null
+                            ? "Micrófono desconectado; enviando silencio."
+                            : $"Micrófono desconectado; enviando silencio. {exception.Message}");
+                    retryAfterSilence = true;
                 }
             }
             catch (MmException exception)
@@ -713,7 +735,7 @@ internal sealed class MediaCaptureService : IDisposable
                 value = $"{value} DirectShow por nombre: {directShowCaptureError}";
             }
             videoStatus = value;
-            StatusChanged?.Invoke($"{videoStatus} {audioStatus}");
+            PublishCombinedStatusLocked();
         }
     }
 
@@ -756,8 +778,72 @@ internal sealed class MediaCaptureService : IDisposable
         lock (statusLock)
         {
             audioStatus = value;
-            StatusChanged?.Invoke($"{videoStatus} {audioStatus}");
+            PublishCombinedStatusLocked();
         }
+    }
+
+    private void PublishAudioDiagnostics(int queuedBlocks)
+    {
+        if (audioDiagnosticsClock.Elapsed < TimeSpan.FromSeconds(1))
+        {
+            return;
+        }
+
+        audioDiagnosticsClock.Restart();
+        var captured = Interlocked.Read(ref audioCapturedBlocks);
+        var sent = Interlocked.Read(ref audioSentBlocks);
+        var dropped = Interlocked.Read(ref audioDroppedBlocks);
+        var queueSamples = Interlocked.Read(ref audioQueueDelaySamples);
+        var averageQueueDelayMs = queueSamples == 0
+            ? 0
+            : Interlocked.Read(ref audioQueueDelayTotalTicks) /
+              (double)queueSamples / TimeSpan.TicksPerMillisecond;
+        var maxQueueDelayMs = Interlocked.Read(ref audioMaxQueueDelayTicks) /
+                              (double)TimeSpan.TicksPerMillisecond;
+        var lastLockWaitMs = session?.LastAudioWriteLockWait.TotalMilliseconds ?? 0;
+        var maxLockWaitMs = session?.MaxAudioWriteLockWait.TotalMilliseconds ?? 0;
+        var pendingVideoBytes = session?.PendingVideoBytes ?? 0;
+
+        lock (statusLock)
+        {
+            audioDiagnosticsStatus =
+                $"Audio: {captured} capturados / {sent} enviados / {dropped} descartados; " +
+                $"cola {queuedBlocks}/{AudioChunkCapacity}, demora {averageQueueDelayMs:0.0}/" +
+                $"{maxQueueDelayMs:0.0} ms media/máx.; espera lock {lastLockWaitMs:0.0}/" +
+                $"{maxLockWaitMs:0.0} ms últ./máx.; video pendiente {pendingVideoBytes:N0} B.";
+            PublishCombinedStatusLocked();
+        }
+    }
+
+    private void RecordAudioQueueDelay(TimeSpan delay)
+    {
+        Interlocked.Add(ref audioQueueDelayTotalTicks, delay.Ticks);
+        Interlocked.Increment(ref audioQueueDelaySamples);
+
+        var delayTicks = delay.Ticks;
+        var maxDelayTicks = Interlocked.Read(ref audioMaxQueueDelayTicks);
+        while (delayTicks > maxDelayTicks)
+        {
+            var previousMax = Interlocked.CompareExchange(
+                ref audioMaxQueueDelayTicks,
+                delayTicks,
+                maxDelayTicks);
+            if (previousMax == maxDelayTicks)
+            {
+                break;
+            }
+            maxDelayTicks = previousMax;
+        }
+    }
+
+    private void PublishCombinedStatusLocked()
+    {
+        var status = $"{videoStatus} {audioStatus}";
+        if (!string.IsNullOrWhiteSpace(audioDiagnosticsStatus))
+        {
+            status = $"{status} {audioDiagnosticsStatus}";
+        }
+        StatusChanged?.Invoke(status);
     }
 
     private static byte[] CreateFallbackFrame(int width, int height)
