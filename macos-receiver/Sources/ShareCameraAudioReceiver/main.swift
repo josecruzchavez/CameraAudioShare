@@ -137,22 +137,15 @@ private struct ReceiverView: View {
             HStack {
                 Text(
                     receiver.receivedVideoWidth > 0
-                        ? "Recibido: \(receiver.receivedVideoWidth) × \(receiver.receivedVideoHeight) px"
-                        : "Recibido: —"
+                        ? "Windows: \(receiver.receivedVideoWidth) × \(receiver.receivedVideoHeight) px"
+                        : "Windows: —"
                 )
                 Spacer()
-                Text("FPS recibidos: \(receiver.receivedVideoFramesPerSecond, specifier: "%.1f")")
+                Text("\(receiver.receivedVideoFramesPerSecond, specifier: "%.1f") FPS reales")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-
-            Text("Salida virtual GDW: \(receiver.virtualCameraOutputDescription)")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-
-            Text(receiver.previewControlStatus)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            .help("FPS de cuadros recibidos y decodificados en Mac durante la ventana móvil de 1 segundo.")
 
             HStack(spacing: 8) {
                 Label("\(receiver.receivedVideoFrames)", systemImage: "video")

@@ -66,9 +66,11 @@ Sistema > General > Ítems de inicio.
 
 Al hacer clic en el icono se muestran el estado de conexión, la vista previa
 recibida, los contadores de video/audio y el interruptor de inicio de sesión.
-También se muestran las dimensiones reales del JPEG recibido y los FPS medidos
-en una ventana móvil de un segundo. El estado distingue entre sin conexión,
-conectando, conectado sin señal y recepción activa.
+También se muestran las dimensiones reales del video JPEG/H.264 decodificado,
+los FPS recibidos en ventanas de un segundo y la resolución recibida desde
+Windows.
+El estado distingue entre sin conexión, conectando, conectado sin señal y
+recepción activa.
 
 El receptor anuncia su servicio automáticamente en la red local y escucha
 conexiones seguras en el puerto TCP 48760. macOS puede pedir permiso de red
@@ -77,10 +79,14 @@ confirma la identidad de Windows en esta Mac y la identidad de la Mac en
 Windows. Después de aprobarlos una vez, las conexiones se realizan y reanudan
 automáticamente.
 
-Ya existe un target de cámara CoreMediaIO que entrega video BGRA de 1920 × 1080
-a 60 fps. El emisor solicita Full HD a 60 fps y usa el formato disponible más
-cercano si la cámara no admite esa combinación; una fuente de menor resolución
-o frecuencia se ampliará o repetirá cuadros, sin crear detalle ni fluidez real.
+El target de cámara CoreMediaIO admite video BGRA de 1280 × 720 y 1920 × 1080 a
+60 fps. La cámara virtual selecciona automáticamente 720p o 1080p según las
+dimensiones recibidas desde Windows y escala los cuadros a ese formato. Si la
+aplicación que usa la cámara no renegocia el cambio en vivo, detén e inicia de
+nuevo la cámara en esa aplicación. El emisor solicita Full HD a 60 fps y usa el
+formato disponible más cercano si la cámara no admite esa combinación. La salida
+virtual se mantiene a 60 fps; una fuente de menor frecuencia repetirá cuadros,
+sin crear detalle ni fluidez real.
 El receptor comparte los JPEG mediante el App Group
 `$(TeamIdentifierPrefix)com.gdw.sharecameraudio`. El nombre Mach de la
 extensión es el prefijo de equipo seguido del Bundle ID completo de la

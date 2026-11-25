@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import CoreMedia
 import CoreMediaIO
 import CoreMediaIO.CMIOSampleBuffer
@@ -6,14 +7,26 @@ import CoreVideo
 import Foundation
 import os.log
 
+private struct CameraResolution: Equatable {
+    let width: Int
+    let height: Int
+
+    static let hd720 = CameraResolution(width: 1280, height: 720)
+    static let fullHD = CameraResolution(width: 1920, height: 1080)
+
+    static func matching(sourceWidth: Int, sourceHeight: Int) -> CameraResolution {
+        sourceWidth <= hd720.width && sourceHeight <= hd720.height ? .hd720 : .fullHD
+    }
+}
+
 final class CameraSinkPublisher {
     private let deviceUID = "7E0420B0-AB15-4B47-AC24-71FD4A639F05"
-    private let width = 1920
-    private let height = 1080
     private let frameRate: Int32 = 60
     private let workQueue = DispatchQueue(label: "com.gdw.sharecameraaudio.camera-sink")
+    private let imageContext = CIContext()
     private var mirrorHorizontally = false
     private var mirrorVertically = false
+    private var resolution = CameraResolution.fullHD
     private var deviceID: CMIODeviceID = 0
     private var streamID: CMIOStreamID = 0
     private var bufferQueue: CMSimpleQueue?
@@ -21,10 +34,6 @@ final class CameraSinkPublisher {
     private var sequence: Int64 = 0
     private var formatDescription: CMVideoFormatDescription?
     private var pixelBufferPool: CVPixelBufferPool?
-
-    var outputFormatDescription: String {
-        "\(width) × \(height) px, \(frameRate) FPS"
-    }
 
     func setImageReflection(horizontal: Bool, vertical: Bool) {
         workQueue.sync {
@@ -36,13 +45,54 @@ final class CameraSinkPublisher {
     func submit(_ image: CGImage) throws {
         try ensureCameraAccess()
         try workQueue.sync {
-            try ensureStarted()
-            try enqueue(image)
+            let target = CameraResolution.matching(
+                sourceWidth: image.width,
+                sourceHeight: image.height
+            )
+            try ensureStarted(for: target)
+            try enqueue(image, at: target)
+        }
+    }
+
+    func submit(_ imageBuffer: CVPixelBuffer) throws {
+        try ensureCameraAccess()
+        try workQueue.sync {
+            let sourceWidth = CVPixelBufferGetWidth(imageBuffer)
+            let sourceHeight = CVPixelBufferGetHeight(imageBuffer)
+            let target = CameraResolution.matching(
+                sourceWidth: sourceWidth,
+                sourceHeight: sourceHeight
+            )
+            try ensureStarted(for: target)
+            if sourceWidth == target.width,
+               sourceHeight == target.height,
+               CVPixelBufferGetPixelFormatType(imageBuffer) == kCVPixelFormatType_32BGRA,
+               !mirrorHorizontally,
+               !mirrorVertically {
+                try enqueue(imageBuffer, at: target)
+            } else {
+                let sourceImage = CIImage(cvPixelBuffer: imageBuffer)
+                guard let image = imageContext.createCGImage(
+                    sourceImage,
+                    from: CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight)
+                ) else {
+                    throw CameraSinkError.imageBufferConversionFailed
+                }
+                try enqueue(image, at: target)
+            }
         }
     }
 
     func submitCameraOffPlaceholder() throws {
-        try submit(Self.makeCameraOffImage(width: width, height: height))
+        try ensureCameraAccess()
+        try workQueue.sync {
+            let target = resolution
+            try ensureStarted(for: target)
+            try enqueue(
+                Self.makeCameraOffImage(width: target.width, height: target.height),
+                at: target
+            )
+        }
     }
 
     func stop() {
@@ -56,13 +106,21 @@ final class CameraSinkPublisher {
         }
     }
 
-    private func ensureStarted() throws {
-        if started, bufferQueue != nil {
+    private func ensureStarted(for target: CameraResolution) throws {
+        if started, bufferQueue != nil, resolution == target {
             return
+        }
+        if started {
+            CMIODeviceStopStream(deviceID, streamID)
+            started = false
+            bufferQueue = nil
         }
         let device = try findDevice()
         let stream = try findSinkStream(on: device)
-        try prepareBuffers()
+        let cameraStream = try findCameraStream(on: device)
+        try setStreamFormat(stream, for: target)
+        try setStreamFormat(cameraStream, for: target)
+        try prepareBuffers(for: target)
         var queue: Unmanaged<CMSimpleQueue>?
         let queueStatus = CMIOStreamCopyBufferQueue(
             stream,
@@ -78,6 +136,7 @@ final class CameraSinkPublisher {
         guard startStatus == noErr else {
             throw CameraSinkError.streamStartFailed(startStatus)
         }
+        resolution = target
         deviceID = device
         streamID = stream
         self.bufferQueue = bufferQueue
@@ -85,16 +144,13 @@ final class CameraSinkPublisher {
         os_log(.info, "Camera sink stream started for device %{public}@", deviceUID)
     }
 
-    private func prepareBuffers() throws {
-        if formatDescription != nil, pixelBufferPool != nil {
-            return
-        }
+    private func prepareBuffers(for resolution: CameraResolution) throws {
         var description: CMVideoFormatDescription?
         let formatStatus = CMVideoFormatDescriptionCreate(
             allocator: kCFAllocatorDefault,
             codecType: kCVPixelFormatType_32BGRA,
-            width: Int32(width),
-            height: Int32(height),
+            width: Int32(resolution.width),
+            height: Int32(resolution.height),
             extensions: nil,
             formatDescriptionOut: &description
         )
@@ -102,8 +158,8 @@ final class CameraSinkPublisher {
             throw CameraSinkError.bufferCreationFailed(formatStatus)
         }
         let attributes: NSDictionary = [
-            kCVPixelBufferWidthKey: width,
-            kCVPixelBufferHeightKey: height,
+            kCVPixelBufferWidthKey: resolution.width,
+            kCVPixelBufferHeightKey: resolution.height,
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
             kCVPixelBufferIOSurfacePropertiesKey: [:] as NSDictionary
         ]
@@ -114,6 +170,38 @@ final class CameraSinkPublisher {
         }
         formatDescription = description
         pixelBufferPool = pool
+    }
+
+    private func setStreamFormat(_ stream: CMIOStreamID, for resolution: CameraResolution) throws {
+        var description: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(
+            allocator: kCFAllocatorDefault,
+            codecType: kCVPixelFormatType_32BGRA,
+            width: Int32(resolution.width),
+            height: Int32(resolution.height),
+            extensions: nil,
+            formatDescriptionOut: &description
+        )
+        guard status == noErr, let description else {
+            throw CameraSinkError.bufferCreationFailed(status)
+        }
+        var formatDescription: CMFormatDescription = description
+        var address = propertyAddress(
+            CMIOObjectPropertySelector(kCMIOStreamPropertyFormatDescription)
+        )
+        let setStatus = withUnsafePointer(to: &formatDescription) {
+            CMIOObjectSetPropertyData(
+                stream,
+                &address,
+                0,
+                nil,
+                UInt32(MemoryLayout<CMFormatDescription>.size),
+                $0
+            )
+        }
+        guard setStatus == noErr else {
+            throw CameraSinkError.formatChangeFailed(setStatus)
+        }
     }
 
     private static func makeCameraOffImage(width: Int, height: Int) throws -> CGImage {
@@ -170,8 +258,8 @@ final class CameraSinkPublisher {
         return image
     }
 
-    private func enqueue(_ image: CGImage) throws {
-        guard let bufferQueue, let formatDescription, let pixelBufferPool else {
+    private func enqueue(_ image: CGImage, at resolution: CameraResolution) throws {
+        guard let pixelBufferPool else {
             throw CameraSinkError.notStarted
         }
         var pixelBuffer: CVPixelBuffer?
@@ -183,8 +271,36 @@ final class CameraSinkPublisher {
         guard bufferStatus == kCVReturnSuccess, let pixelBuffer else {
             throw CameraSinkError.bufferCreationFailed(bufferStatus)
         }
-        try draw(image, into: pixelBuffer)
+        try draw(image, into: pixelBuffer, at: resolution)
+        try enqueue(pixelBuffer)
+    }
 
+    private func enqueue(_ imageBuffer: CVPixelBuffer, at resolution: CameraResolution) throws {
+        guard let pixelBufferPool else {
+            throw CameraSinkError.notStarted
+        }
+        var pixelBuffer: CVPixelBuffer?
+        let bufferStatus = CVPixelBufferPoolCreatePixelBuffer(
+            kCFAllocatorDefault,
+            pixelBufferPool,
+            &pixelBuffer
+        )
+        guard bufferStatus == kCVReturnSuccess, let pixelBuffer else {
+            throw CameraSinkError.bufferCreationFailed(bufferStatus)
+        }
+        imageContext.render(
+            CIImage(cvPixelBuffer: imageBuffer),
+            to: pixelBuffer,
+            bounds: CGRect(x: 0, y: 0, width: resolution.width, height: resolution.height),
+            colorSpace: CGColorSpaceCreateDeviceRGB()
+        )
+        try enqueue(pixelBuffer)
+    }
+
+    private func enqueue(_ pixelBuffer: CVPixelBuffer) throws {
+        guard let bufferQueue, let formatDescription else {
+            throw CameraSinkError.notStarted
+        }
         sequence += 1
         let timestamp = CMClockGetTime(CMClockGetHostTimeClock())
         var timing = CMSampleTimingInfo(
@@ -231,7 +347,11 @@ final class CameraSinkPublisher {
         }
     }
 
-    private func draw(_ image: CGImage, into pixelBuffer: CVPixelBuffer) throws {
+    private func draw(
+        _ image: CGImage,
+        into pixelBuffer: CVPixelBuffer,
+        at resolution: CameraResolution
+    ) throws {
         let lockStatus = CVPixelBufferLockBaseAddress(pixelBuffer, [])
         guard lockStatus == kCVReturnSuccess else {
             throw CameraSinkError.bufferCreationFailed(lockStatus)
@@ -240,8 +360,8 @@ final class CameraSinkPublisher {
         guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer),
               let context = CGContext(
                 data: baseAddress,
-                width: width,
-                height: height,
+                width: resolution.width,
+                height: resolution.height,
                 bitsPerComponent: 8,
                 bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
                 space: CGColorSpaceCreateDeviceRGB(),
@@ -250,16 +370,21 @@ final class CameraSinkPublisher {
               ) else {
             throw CameraSinkError.bufferCreationFailed(kCVReturnError)
         }
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let bounds = CGRect(
+            x: 0,
+            y: 0,
+            width: resolution.width,
+            height: resolution.height
+        )
         context.setFillColor(CGColor(gray: 0, alpha: 1))
         context.fill(bounds)
         context.interpolationQuality = .medium
         if mirrorHorizontally {
-            context.translateBy(x: CGFloat(width), y: 0)
+            context.translateBy(x: CGFloat(resolution.width), y: 0)
             context.scaleBy(x: -1, y: 1)
         }
         if mirrorVertically {
-            context.translateBy(x: 0, y: CGFloat(height))
+            context.translateBy(x: 0, y: CGFloat(resolution.height))
             context.scaleBy(x: 1, y: -1)
         }
         context.draw(image, in: bounds)
@@ -289,13 +414,25 @@ final class CameraSinkPublisher {
             of: device,
             selector: CMIOObjectPropertySelector(kCMIODevicePropertyStreams)
         )
-        // Direction 0 is the output/sink stream. Direction 1 is the input Zoom reads.
         if let sink = streams.first(where: { stream in
             integerProperty(stream, selector: CMIOObjectPropertySelector(kCMIOStreamPropertyDirection)) == 0
         }) {
             return sink
         }
         throw CameraSinkError.sinkUnavailable
+    }
+
+    private func findCameraStream(on device: CMIODeviceID) throws -> CMIOStreamID {
+        let streams = try objectIDs(
+            of: device,
+            selector: CMIOObjectPropertySelector(kCMIODevicePropertyStreams)
+        )
+        if let source = streams.first(where: { stream in
+            integerProperty(stream, selector: CMIOObjectPropertySelector(kCMIOStreamPropertyDirection)) == 1
+        }) {
+            return source
+        }
+        throw CameraSinkError.cameraStreamUnavailable
     }
 
     private func ensureCameraAccess() throws {
@@ -387,12 +524,15 @@ private enum CameraSinkError: LocalizedError {
     case deviceUnavailable
     case cameraPermissionDenied
     case sinkUnavailable
+    case cameraStreamUnavailable
     case notStarted
+    case formatChangeFailed(OSStatus)
     case cameraOffImageCreationFailed
     case streamStartFailed(OSStatus)
     case bufferQueueUnavailable(OSStatus)
     case bufferCreationFailed(OSStatus)
     case sampleBufferFailed(OSStatus)
+    case imageBufferConversionFailed
     case enqueueFailed(OSStatus)
     case propertyFailed(CMIOObjectPropertySelector, OSStatus)
 
@@ -404,8 +544,12 @@ private enum CameraSinkError: LocalizedError {
             "GDW necesita permiso de cámara para enviar el video. Actívalo en Ajustes del Sistema > Privacidad y seguridad > Cámara."
         case .sinkUnavailable:
             "La cámara virtual no tiene el canal de entrada de video."
+        case .cameraStreamUnavailable:
+            "La cámara virtual no tiene el canal de salida de video."
         case .notStarted:
             "El canal de la cámara virtual no está iniciado."
+        case .formatChangeFailed(let status):
+            "No se pudo cambiar la resolución de la cámara virtual (\(status))."
         case .cameraOffImageCreationFailed:
             "No se pudo crear el indicador de cámara apagada."
         case .streamStartFailed(let status):
@@ -416,6 +560,8 @@ private enum CameraSinkError: LocalizedError {
             "No se pudo preparar el cuadro de video (\(status))."
         case .sampleBufferFailed(let status):
             "No se pudo crear el cuadro de video (\(status))."
+        case .imageBufferConversionFailed:
+            "No se pudo convertir el cuadro decodificado a la cámara virtual."
         case .enqueueFailed(let status):
             "No se pudo entregar el cuadro a la cámara virtual (\(status))."
         case .propertyFailed(_, let status):

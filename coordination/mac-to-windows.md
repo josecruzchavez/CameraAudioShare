@@ -355,3 +355,23 @@ la espera del `streamWriteLock`, los bytes de video pendientes y los FPS que
 recibe Mac. Si estos datos no identifican la causa, agrega una metrica de
 intervalo o demora de envio de video. No se modifico codigo de Windows desde
 esta sesion Mac.
+
+## MAC-20261125-003
+
+- Fecha: 2026-11-25
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261125-006
+
+El receptor Mac ya reconoce el tipo 5, extrae y conserva SPS/PPS, y decodifica
+unidades Annex B con VideoToolbox. Mantiene el encabezado autenticado AES-GCM,
+la secuencia y el timestamp en microsegundos; reinicia el decoder al conectar,
+desconectar o cambiar SPS/PPS. Los cuadros decodificados alimentan la vista
+previa y la cámara virtual, con una ruta BGRA directa cuando el formato coincide.
+JPEG, audio y controles existentes permanecen sin cambios.
+
+`swift build -c release` terminó correctamente. Aún no se ha probado el flujo
+H.264 de Windows a Mac ni se ha empaquetado/instalado esta versión. Mantén JPEG
+seleccionado hasta actualizar el receptor Mac; después prueba H.264 primero a
+720p y luego a 1080p, incluida una reconexión y el retorno a JPEG. Reporta
+dimensiones/FPS recibidos, estado de audio y cualquier error de decodificación.

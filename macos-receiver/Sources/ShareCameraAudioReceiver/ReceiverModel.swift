@@ -1,9 +1,12 @@
 import AppKit
 import Combine
+import CoreImage
+import CoreVideo
 import CryptoKit
 import Foundation
 import ImageIO
 import Network
+import os.log
 
 struct PeerApproval: Identifiable {
     let id: String
@@ -32,6 +35,7 @@ enum ReceiverConnectionState {
             "Error de conexión"
         }
     }
+
 }
 
 final class ReceiverModel: ObservableObject, @unchecked Sendable {
@@ -48,10 +52,6 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     @Published private(set) var receivedVideoFramesPerSecond = 0.0
     @Published private(set) var receivedAudioPackets = 0
     @Published private(set) var receivedAudioLevel = 0.0
-
-    var virtualCameraOutputDescription: String {
-        cameraSinkPublisher.outputFormatDescription
-    }
 
     func setWindowsPreviewEnabled(_ isEnabled: Bool) {
         queue.async { [weak self] in
@@ -74,6 +74,8 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "com.gdw.sharecameraaudio.receiver")
     private let cameraSinkPublisher = CameraSinkPublisher()
+    private let h264VideoDecoder = H264VideoDecoder()
+    private let videoImageContext = CIContext()
     private var microphonePublisher: VirtualMicrophonePublisher?
     private let deviceName = Host.current().localizedName ?? "Mac"
     private var identityStore: ReceiverIdentityStore?
@@ -180,6 +182,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         activeConnection = connection
         hasAuthenticatedConnection = false
         lastMediaSequence = 0
+        h264VideoDecoder.reset()
         lastMediaFrameAt = nil
         hasMediaSignal = false
         hasReceivedVideoFrame = false
@@ -554,6 +557,11 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         let sequence = header.dropFirst().prefix(8).reduce(UInt64(0)) {
             ($0 << 8) | UInt64($1)
         }
+        let timestampMicroseconds = Int64(
+            bitPattern: header.dropFirst(9).prefix(8).reduce(UInt64(0)) {
+                ($0 << 8) | UInt64($1)
+            }
+        )
         guard lastMediaSequence < UInt64.max, sequence == lastMediaSequence + 1 else {
             throw ReceiverError.invalidMediaFrame
         }
@@ -593,34 +601,29 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
                   let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
                 throw ReceiverError.invalidVideoFrame
             }
-            let width = cgImage.width
-            let height = cgImage.height
-            let image = NSImage(
-                cgImage: cgImage,
-                size: NSSize(width: CGFloat(width), height: CGFloat(height))
-            )
-            let now = ProcessInfo.processInfo.systemUptime
-            recentVideoFrameTimestamps.append(now)
-            let framesPerSecond = updateVideoFramesPerSecond(at: now)
-            do {
+            publishVideoFrame(cgImage) {
                 try cameraSinkPublisher.submit(cgImage)
-                cameraOffPlaceholderIsPublished = false
-                publishCameraShareStatus("Video enviado a la cámara virtual.")
-            } catch {
-                publishCameraShareStatus("No se pudo enviar el video a la cámara virtual: \(error.localizedDescription)")
             }
-            if !hasReceivedVideoFrame {
-                hasReceivedVideoFrame = true
-                publish(hasReceivedAudioFrame
-                    ? "Transmisión activa: video y audio cifrados recibidos."
-                    : "Video cifrado recibido; esperando los primeros bloques de audio.")
+        case 5:
+            guard latestWindowsPreviewState else { return }
+            guard let decodedFrame = try h264VideoDecoder.decode(
+                payload,
+                timestampMicroseconds: timestampMicroseconds
+            ) else {
+                return
             }
-            DispatchQueue.main.async {
-                self.previewImage = image
-                self.receivedVideoFrames += 1
-                self.receivedVideoWidth = width
-                self.receivedVideoHeight = height
-                self.receivedVideoFramesPerSecond = framesPerSecond
+            let pixelBuffer = decodedFrame.pixelBuffer
+            let width = CVPixelBufferGetWidth(pixelBuffer)
+            let height = CVPixelBufferGetHeight(pixelBuffer)
+            let imageBounds = CGRect(x: 0, y: 0, width: width, height: height)
+            guard let cgImage = videoImageContext.createCGImage(
+                CIImage(cvPixelBuffer: pixelBuffer),
+                from: imageBounds
+            ) else {
+                throw ReceiverError.invalidVideoFrame
+            }
+            publishVideoFrame(cgImage) {
+                try cameraSinkPublisher.submit(pixelBuffer)
             }
         case 2:
             guard !payload.isEmpty, payload.count <= 96_000, payload.count.isMultiple(of: 2) else {
@@ -646,6 +649,43 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             }
         default:
             throw ReceiverError.invalidMediaFrame
+        }
+    }
+
+    private func publishVideoFrame(
+        _ cgImage: CGImage,
+        submitToCamera: () throws -> Void
+    ) {
+        let width = cgImage.width
+        let height = cgImage.height
+        let image = NSImage(
+            cgImage: cgImage,
+            size: NSSize(width: CGFloat(width), height: CGFloat(height))
+        )
+        let now = ProcessInfo.processInfo.systemUptime
+        recentVideoFrameTimestamps.append(now)
+        let framesPerSecond = updateVideoFramesPerSecond(at: now)
+        do {
+            try submitToCamera()
+            cameraOffPlaceholderIsPublished = false
+            publishCameraShareStatus("Video enviado a la cámara virtual.")
+        } catch {
+            publishCameraShareStatus(
+                "No se pudo enviar el video a la cámara virtual: \(error.localizedDescription)"
+            )
+        }
+        if !hasReceivedVideoFrame {
+            hasReceivedVideoFrame = true
+            publish(hasReceivedAudioFrame
+                ? "Transmisión activa: video y audio cifrados recibidos."
+                : "Video cifrado recibido; esperando los primeros bloques de audio.")
+        }
+        DispatchQueue.main.async {
+            self.previewImage = image
+            self.receivedVideoFrames += 1
+            self.receivedVideoWidth = width
+            self.receivedVideoHeight = height
+            self.receivedVideoFramesPerSecond = framesPerSecond
         }
     }
 
@@ -782,6 +822,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         hasAuthenticatedConnection = false
         sessionKey = nil
         lastMediaSequence = 0
+        h264VideoDecoder.reset()
         controlSequence = 0
         lastSentWindowsPreviewState = nil
         lastMediaFrameAt = nil

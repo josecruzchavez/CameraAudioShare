@@ -16,9 +16,11 @@ micrófono, quedarse en el área de notificación e iniciar opcionalmente con
 Windows. Las dos apps se descubren automáticamente en la red local y establecen
 una sesión autenticada. En el primer emparejamiento, cada equipo pide confirmar
 la identidad del otro; después se reconectan automáticamente. Una vez conectadas,
-Windows envía video JPEG y audio PCM cifrados; la Mac muestra una vista previa
-del video y confirma la recepción de audio. Los dispositivos virtuales de cámara
-y micrófono de macOS siguen pendientes: mostrar los medios en la app no los hace
+Windows envía video JPEG por defecto o H.264 NVENC experimental, además de audio
+PCM; los medios viajan cifrados. La Mac decodifica ambos formatos de video y
+muestra una vista previa, además de confirmar la recepción de audio. Los
+dispositivos virtuales de cámara y micrófono de macOS siguen pendientes: mostrar
+los medios en la app no los hace
 seleccionables en otras aplicaciones.
 
 ## Requisitos para el producto final
