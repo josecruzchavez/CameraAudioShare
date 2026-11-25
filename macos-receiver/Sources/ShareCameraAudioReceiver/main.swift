@@ -119,7 +119,7 @@ private struct ReceiverView: View {
                         VStack(spacing: 8) {
                             Image(systemName: isPreviewVisible ? "video" : "video.slash")
                                 .font(.system(size: 30))
-                            Text(isPreviewVisible ? "Esperando señal de Windows" : "Vista previa de Windows apagada")
+                            Text(isPreviewVisible ? "Esperando señal de Windows" : "Cámara apagada")
                                 .font(.caption)
                         }
                         .foregroundStyle(.secondary)

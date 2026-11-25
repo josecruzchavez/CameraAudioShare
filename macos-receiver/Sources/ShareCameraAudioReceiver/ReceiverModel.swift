@@ -57,6 +57,12 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
             self.latestWindowsPreviewState = isEnabled
+            if !isEnabled {
+                DispatchQueue.main.async {
+                    self.previewImage = nil
+                }
+                self.publishCameraOffPlaceholderIfNeeded()
+            }
             self.sendWindowsPreviewStateIfNeeded()
         }
     }
@@ -88,6 +94,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private var latestWindowsPreviewState =
         UserDefaults.standard.object(forKey: "showCameraPreview") as? Bool ?? true
     private var lastSentWindowsPreviewState: Bool?
+    private var cameraOffPlaceholderIsPublished = false
 
     init() {
         do {
@@ -564,14 +571,24 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         )
         let payload = try AES.GCM.open(sealedBox, using: sessionKey, authenticating: header)
         lastMediaSequence = sequence
+        let frameType = frame[frame.startIndex]
+        if frameType == 3 {
+            guard payload.count == 1, payload[payload.startIndex] <= 1 else {
+                throw ReceiverError.invalidMediaFrame
+            }
+            applyWindowsPreviewState(payload[payload.startIndex] == 1)
+            return
+        }
+
         lastMediaFrameAt = Date()
         if !hasMediaSignal {
             hasMediaSignal = true
             publish("Recibiendo señal de audio y video.", state: .receiving)
         }
 
-        switch frame[frame.startIndex] {
+        switch frameType {
         case 1:
+            guard latestWindowsPreviewState else { return }
             guard let imageSource = CGImageSourceCreateWithData(payload as CFData, nil),
                   let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
                 throw ReceiverError.invalidVideoFrame
@@ -587,6 +604,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             let framesPerSecond = updateVideoFramesPerSecond(at: now)
             do {
                 try cameraSinkPublisher.submit(cgImage)
+                cameraOffPlaceholderIsPublished = false
                 publishCameraShareStatus("Video enviado a la cámara virtual.")
             } catch {
                 publishCameraShareStatus("No se pudo enviar el video a la cámara virtual: \(error.localizedDescription)")
@@ -631,6 +649,23 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         }
     }
 
+    private func applyWindowsPreviewState(_ isEnabled: Bool) {
+        guard latestWindowsPreviewState != isEnabled else { return }
+        latestWindowsPreviewState = isEnabled
+        UserDefaults.standard.set(isEnabled, forKey: "showCameraPreview")
+        if !isEnabled {
+            DispatchQueue.main.async {
+                self.previewImage = nil
+            }
+            publishCameraOffPlaceholderIfNeeded()
+        }
+        publishPreviewControlStatus(
+            isEnabled
+                ? "Vista previa activada desde Windows."
+                : "Vista previa apagada desde Windows."
+        )
+    }
+
     private func send<T: Encodable>(
         _ value: T,
         on connection: NWConnection,
@@ -660,6 +695,9 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         let previewDescription = isEnabled
             ? "Vista previa de Windows encendida"
             : "Vista previa de Windows apagada"
+        if !isEnabled {
+            publishCameraOffPlaceholderIfNeeded()
+        }
         guard let connection = activeConnection else {
             publishPreviewControlStatus("\(previewDescription); Windows desconectado.")
             return
@@ -719,6 +757,19 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         }
     }
 
+    private func publishCameraOffPlaceholderIfNeeded() {
+        guard !cameraOffPlaceholderIsPublished else { return }
+        do {
+            try cameraSinkPublisher.submitCameraOffPlaceholder()
+            cameraOffPlaceholderIsPublished = true
+            publishCameraShareStatus("Indicador de cámara apagada enviado a la cámara virtual.")
+        } catch {
+            publishCameraShareStatus(
+                "No se pudo mostrar el indicador de cámara apagada: \(error.localizedDescription)"
+            )
+        }
+    }
+
     private func close(
         _ connection: NWConnection,
         status: String,
@@ -753,6 +804,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             self.receivedAudioLevel = 0
         }
         cameraSinkPublisher.stop()
+        cameraOffPlaceholderIsPublished = false
         publishCameraShareStatus("Sin señal para la cámara virtual.")
         publish(status, state: state)
     }

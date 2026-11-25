@@ -41,6 +41,10 @@ final class CameraSinkPublisher {
         }
     }
 
+    func submitCameraOffPlaceholder() throws {
+        try submit(Self.makeCameraOffImage(width: width, height: height))
+    }
+
     func stop() {
         workQueue.sync {
             guard started else { return }
@@ -110,6 +114,60 @@ final class CameraSinkPublisher {
         }
         formatDescription = description
         pixelBufferPool = pool
+    }
+
+    private static func makeCameraOffImage(width: Int, height: Int) throws -> CGImage {
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            throw CameraSinkError.cameraOffImageCreationFailed
+        }
+
+        context.setFillColor(CGColor(red: 0.08, green: 0.10, blue: 0.14, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+        let body = CGRect(
+            x: CGFloat(width) * 0.36,
+            y: CGFloat(height) * 0.35,
+            width: CGFloat(width) * 0.22,
+            height: CGFloat(height) * 0.30
+        )
+        context.setStrokeColor(CGColor(red: 0.88, green: 0.90, blue: 0.94, alpha: 1))
+        context.setLineWidth(30)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.addPath(CGPath(
+            roundedRect: body,
+            cornerWidth: 42,
+            cornerHeight: 42,
+            transform: nil
+        ))
+        context.strokePath()
+
+        let lens = CGMutablePath()
+        lens.move(to: CGPoint(x: body.maxX + 14, y: CGFloat(height) * 0.58))
+        lens.addLine(to: CGPoint(x: CGFloat(width) * 0.68, y: CGFloat(height) * 0.68))
+        lens.addLine(to: CGPoint(x: CGFloat(width) * 0.68, y: CGFloat(height) * 0.32))
+        lens.addLine(to: CGPoint(x: body.maxX + 14, y: CGFloat(height) * 0.42))
+        context.addPath(lens)
+        context.strokePath()
+
+        context.setStrokeColor(CGColor(red: 0.94, green: 0.27, blue: 0.27, alpha: 1))
+        context.setLineWidth(38)
+        context.move(to: CGPoint(x: CGFloat(width) * 0.34, y: CGFloat(height) * 0.28))
+        context.addLine(to: CGPoint(x: CGFloat(width) * 0.68, y: CGFloat(height) * 0.72))
+        context.strokePath()
+
+        guard let image = context.makeImage() else {
+            throw CameraSinkError.cameraOffImageCreationFailed
+        }
+        return image
     }
 
     private func enqueue(_ image: CGImage) throws {
@@ -330,6 +388,7 @@ private enum CameraSinkError: LocalizedError {
     case cameraPermissionDenied
     case sinkUnavailable
     case notStarted
+    case cameraOffImageCreationFailed
     case streamStartFailed(OSStatus)
     case bufferQueueUnavailable(OSStatus)
     case bufferCreationFailed(OSStatus)
@@ -347,6 +406,8 @@ private enum CameraSinkError: LocalizedError {
             "La cámara virtual no tiene el canal de entrada de video."
         case .notStarted:
             "El canal de la cámara virtual no está iniciado."
+        case .cameraOffImageCreationFailed:
+            "No se pudo crear el indicador de cámara apagada."
         case .streamStartFailed(let status):
             "No se pudo iniciar el canal de la cámara virtual (\(status))."
         case .bufferQueueUnavailable(let status):

@@ -276,3 +276,22 @@ reemplazo de la extension; `systemextensionsctl list` sigue mostrando la
 version 12 activa. Tras activar la version 13, prueben el interruptor de Mac
 con Windows conectado, sin Meet, y reporten latencia de encendido/apagado y
 recepcion de cuadros sin reconectar.
+
+## MAC-20261124-013
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: solicitud de sincronizacion bidireccional del usuario
+
+El receptor Mac ya puede sincronizar su interruptor al recibir un cuadro
+Windows->Mac de tipo 3. Envie el estado en el flujo cifrado existente con un
+payload de un byte (`0` apagado, `1` encendido); la secuencia, cabecera y AES-GCM
+deben ser las mismas que para los cuadros de medios. El control tipo 4
+Mac->Windows se mantiene sin cambios.
+
+En Windows, envie el tipo 3 solo cuando el usuario cambie el interruptor local.
+No lo envie al aplicar un control tipo 4 remoto, para evitar un eco. Tampoco
+envie un estado inicial al conectar: el tipo 4 que Mac ya envia al autenticarse
+continua siendo la fuente inicial de sincronizacion. No edite archivos de
+Windows desde esta sesion.
