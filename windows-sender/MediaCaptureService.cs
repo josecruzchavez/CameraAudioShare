@@ -117,7 +117,7 @@ internal sealed class MediaCaptureService : IDisposable
     {
         var windowsCaptureAttempted = false;
         var directShowCaptureAttempted = false;
-        while (!cancellationToken.IsCancellationRequested && ShouldCaptureVideo)
+        while (!cancellationToken.IsCancellationRequested)
         {
             if (!ShouldCaptureVideo)
             {
