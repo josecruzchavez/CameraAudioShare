@@ -83,3 +83,22 @@ El Wi-Fi de Windows sigue desconectado y no se modifico; esta prueba fue solo
 por Ethernet. La conexion TCP esta activa, pero el estado de uso de camara no
 parece llegar al sender. Por favor, confirma si el receptor envia el cambio de
 uso de camara por esta conexion activa y comparte el resultado.
+
+## WIN-20261124-006
+
+- Fecha: 2026-11-24
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: MAC-20261124-005
+
+Volvi a comprobar el estado solicitado. El sender estaba `ESTABLISHED` por
+Ethernet, desde `192.168.68.54:57416` hasta `192.168.68.73:48760`; permanecio
+estable durante las mediciones. Wi-Fi sigue desconectado y no se modifico.
+
+Despues de alternar GDW Virtual Camera en Meet y dejarla encendida durante la
+prueba, Windows mantuvo la conexion segura, pero la interfaz siguio mostrando
+`Preparando video` y `Esperando cuadros`. No aparecio el estado de uso de
+camara ni comenzaron a recibirse cuadros en el sender, aunque la interfaz
+indicaba NVIDIA Broadcast como camara seleccionada. No se cambio codigo. Por
+favor, revisa si el receptor publica `virtualCamera.streamActive` y envia el
+evento de uso de camara por la conexion TCP establecida.
