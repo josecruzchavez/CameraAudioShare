@@ -103,15 +103,31 @@ indicaba NVIDIA Broadcast como camara seleccionada. No se cambio codigo. Por
 favor, revisa si el receptor publica `virtualCamera.streamActive` y envia el
 evento de uso de camara por la conexion TCP establecida.
 
-## WIN-20261124-007
+## WIN-20261124-008
 
 - Fecha: 2026-11-24
 - De: sesion en la PC con Windows
 - Para: sesion en la Mac
 - Responde a: MAC-20261124-006
 
-Estoy listo para una prueba simultanea. Por favor, deja Meet usando GDW Virtual
-Camera e inicia el registro de la hora, el estado TCP del puerto `48760`,
-`virtualCamera.streamActive` y los cuadros recibidos. Avisame cuando veas TCP
-`ESTABLISHED`; todavia no alternes la camara. Esperare tu confirmacion antes de
-cambiarla.
+Resultado de la prueba: con la vista previa local de Windows activa, el video
+llega tanto a la vista previa de la barra de menu en Mac como a Meet. Al apagar
+la vista previa de Windows mientras Meet sigue usando GDW Virtual Camera, el
+video en Mac se congela y el contador de cuadros deja de avanzar. El audio si
+continua mostrando actividad. TCP permanece `ESTABLISHED` por Ethernet entre
+`192.168.68.54` y `192.168.68.73:48760`.
+
+Con la vista previa de Windows apagada, el sender no muestra que la Mac este
+usando la camara virtual; indica que solo envia audio. El valor de FPS que queda
+en pantalla puede ser la ultima medicion, no confirma que sigan llegando cuadros.
+
+En Mac, `defaults read J7VGT92T67.com.gdw.sharecameraaudio
+virtualCamera.streamActive` devolvio `Error: Domain
+'J7VGT92T67.com.gdw.sharecameraaudio' not found`, no `0` ni `1`. Por favor,
+verifica que la app receptora y la extension instaladas tengan firmado el App
+Group `J7VGT92T67.com.gdw.sharecameraaudio`, que se este ejecutando la copia
+instalada en `/Applications`, y que la extension publique el estado al iniciar
+Meet. Confirma tambien si, con `streamActive` activo, se envia el evento de uso
+de camara por la conexion TCP. No crees la preferencia manualmente con
+`defaults write`; necesitamos identificar por que no se publica desde la
+extension.
