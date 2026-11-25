@@ -25,8 +25,6 @@ internal sealed class MediaCaptureService : IDisposable
     private const int AudioBitsPerSample = 16;
     private const int AudioBufferMilliseconds = 20;
     private const int BlackFramesBeforeProfileSwitch = 90;
-    private const int VideoFrameWidth = 1920;
-    private const int VideoFrameHeight = 1080;
     private const int VideoFrameRate = 60;
     private static readonly TimeSpan VideoFrameInterval =
         TimeSpan.FromSeconds(1d / VideoFrameRate);
@@ -34,6 +32,8 @@ internal sealed class MediaCaptureService : IDisposable
     private readonly int? cameraIndex;
     private readonly string? cameraName;
     private readonly int? microphoneIndex;
+    private readonly int videoFrameWidth;
+    private readonly int videoFrameHeight;
     private readonly SynchronizationContext? ownerContext;
     private readonly CancellationTokenSource cancellation = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -59,8 +59,12 @@ internal sealed class MediaCaptureService : IDisposable
         int? cameraIndex,
         string? cameraName,
         int? microphoneIndex,
+        VideoResolution videoResolution,
         bool previewEnabled)
     {
+        var (width, height) = VideoResolutionInfo.GetDimensions(videoResolution);
+        videoFrameWidth = width;
+        videoFrameHeight = height;
         this.session = session;
         this.cameraIndex = cameraIndex;
         this.cameraName = cameraName;
@@ -71,7 +75,7 @@ internal sealed class MediaCaptureService : IDisposable
             ? "Vista previa local apagada."
             : "Preparando video.";
         audioStatus = session is null ? "Preparando micrófono." : "Preparando audio.";
-        fallbackFrame = CreateFallbackFrame();
+        fallbackFrame = CreateFallbackFrame(videoFrameWidth, videoFrameHeight);
     }
 
     public event Action<string>? StatusChanged;
@@ -236,15 +240,17 @@ internal sealed class MediaCaptureService : IDisposable
                                 $"La cámara no aceptó el formato {profile.Name} con {backend}; comprobando la señal.");
                         }
 
-                    capture.Set(VideoCaptureProperties.FrameWidth, VideoFrameWidth);
-                    capture.Set(VideoCaptureProperties.FrameHeight, VideoFrameHeight);
+                    capture.Set(VideoCaptureProperties.FrameWidth, videoFrameWidth);
+                    capture.Set(VideoCaptureProperties.FrameHeight, videoFrameHeight);
                     capture.Set(VideoCaptureProperties.Fps, VideoFrameRate);
                     var capturedWidth = (int)Math.Round(capture.Get(VideoCaptureProperties.FrameWidth));
                     var capturedHeight = (int)Math.Round(capture.Get(VideoCaptureProperties.FrameHeight));
                     var capturedFrameRate = (int)Math.Round(capture.Get(VideoCaptureProperties.Fps));
                     var resolutionStatus = capturedWidth > 0 && capturedHeight > 0
-                        ? $"entrada {capturedWidth} × {capturedHeight} a {capturedFrameRate} fps; salida Full HD a 60 fps"
-                        : "entrada no reportada; salida Full HD a 60 fps";
+                        ? $"entrada {capturedWidth} × {capturedHeight} a {capturedFrameRate} fps; " +
+                          $"salida {videoFrameWidth} × {videoFrameHeight} a {VideoFrameRate} fps"
+                        : $"entrada no reportada; salida {videoFrameWidth} × {videoFrameHeight} " +
+                          $"a {VideoFrameRate} fps";
                     SetVideoStatus(session is null
                             ? $"Vista previa local mediante {backend} ({profile.Name}, {resolutionStatus})."
                             : $"Capturando y enviando video mediante {backend} ({profile.Name}, {resolutionStatus}).");
@@ -270,7 +276,7 @@ internal sealed class MediaCaptureService : IDisposable
                             break;
                         }
 
-                        Cv2.Resize(frame, resized, new OpenCvSharp.Size(VideoFrameWidth, VideoFrameHeight));
+                        Cv2.Resize(frame, resized, new OpenCvSharp.Size(videoFrameWidth, videoFrameHeight));
                         var averageColor = Cv2.Mean(resized);
                         var isBlackFrame =
                             averageColor.Val0 < 3 && averageColor.Val1 < 3 && averageColor.Val2 < 3;
@@ -324,7 +330,7 @@ internal sealed class MediaCaptureService : IDisposable
                                 PreviewFrameAvailable?.Invoke(jpegFrame);
                             }
                             await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
-                            RecordCaptureMetrics(backend.ToString(), capturedWidth, capturedHeight);
+                            RecordCaptureMetrics(backend.ToString(), videoFrameWidth, videoFrameHeight);
                         }
 
                         await Task.Delay(VideoFrameInterval, cancellationToken);
@@ -388,6 +394,8 @@ internal sealed class MediaCaptureService : IDisposable
     {
         await using var camera = await WindowsMediaCaptureCamera.OpenAsync(
             selectedCameraName,
+            videoFrameWidth,
+            videoFrameHeight,
             ownerContext,
             cancellationToken);
         windowsCaptureError = null;
@@ -417,8 +425,8 @@ internal sealed class MediaCaptureService : IDisposable
             await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
             RecordCaptureMetrics(
                 "Windows Media Capture",
-                camera.FrameWidth,
-                camera.FrameHeight);
+                videoFrameWidth,
+                videoFrameHeight);
         }
     }
 
@@ -426,7 +434,10 @@ internal sealed class MediaCaptureService : IDisposable
         string selectedCameraName,
         CancellationToken cancellationToken)
     {
-        using var camera = DirectShowMediaCaptureCamera.Open(selectedCameraName);
+        using var camera = DirectShowMediaCaptureCamera.Open(
+            selectedCameraName,
+            videoFrameWidth,
+            videoFrameHeight);
         windowsCaptureError = null;
         directShowCaptureError = null;
         SetVideoStatus($"Capturando «{selectedCameraName}» mediante DirectShow por nombre.");
@@ -454,8 +465,8 @@ internal sealed class MediaCaptureService : IDisposable
             await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
             RecordCaptureMetrics(
                 "DirectShow",
-                camera.FrameWidth,
-                camera.FrameHeight);
+                videoFrameWidth,
+                videoFrameHeight);
         }
     }
 
@@ -754,10 +765,10 @@ internal sealed class MediaCaptureService : IDisposable
         }
     }
 
-    private static byte[] CreateFallbackFrame()
+    private static byte[] CreateFallbackFrame(int width, int height)
     {
         using var image = new Mat(
-            new OpenCvSharp.Size(VideoFrameWidth, VideoFrameHeight),
+            new OpenCvSharp.Size(width, height),
             MatType.CV_8UC3,
             new Scalar(48, 48, 48));
         Cv2.PutText(

@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -27,19 +28,29 @@ internal sealed class PairingClient : IDisposable
     private long nextSequence;
     private ulong lastCameraControlSequence;
 
-    private PairingClient(TcpClient client, byte[] sessionKey, byte[] receiverPublicKey)
+    private PairingClient(
+        TcpClient client,
+        byte[] sessionKey,
+        byte[] receiverPublicKey,
+        ReceiverConnectionCandidate selectedCandidate)
     {
         this.client = client;
         stream = client.GetStream();
         this.sessionKey = sessionKey;
         ReceiverPublicKey = receiverPublicKey;
         ReceiverFingerprint = Convert.ToHexString(SHA256.HashData(receiverPublicKey)[..8]);
+        SelectedReceiver = selectedCandidate.Endpoint;
+        LocalInterface = selectedCandidate.LocalInterface;
+        LocalAddress = ((IPEndPoint)client.Client.LocalEndPoint!).Address;
         _ = MonitorDisconnectAsync();
         _ = ReceiveCameraUsageAsync();
     }
 
     public byte[] ReceiverPublicKey { get; }
     public string ReceiverFingerprint { get; }
+    public ReceiverEndpoint SelectedReceiver { get; }
+    public LocalInterfaceAddress LocalInterface { get; }
+    public IPAddress LocalAddress { get; }
     public event Action? Disconnected;
     public event Action<bool>? CameraUsageChanged;
     public bool IsDisconnected => Volatile.Read(ref disconnectReported) != 0;
@@ -92,17 +103,67 @@ internal sealed class PairingClient : IDisposable
     }
 
     public static async Task<PairingClient> ConnectAsync(
-        ReceiverEndpoint endpoint,
+        IReadOnlyList<ReceiverConnectionCandidate> candidates,
         DeviceIdentity identity,
         string? trustedReceiverPublicKey,
         Func<string, string, bool, Task<bool>> approveReceiver,
         CancellationToken cancellationToken)
     {
-        var client = new TcpClient(endpoint.Address.AddressFamily);
+        TcpClient? client = null;
+        ReceiverConnectionCandidate? selectedCandidate = null;
         byte[]? sessionKey = null;
         try
         {
-            await client.ConnectAsync(endpoint.Address, endpoint.Port, cancellationToken);
+            var connectionFailures = new List<string>();
+            foreach (var candidate in candidates)
+            {
+                var candidateClient = new TcpClient(candidate.Endpoint.Address.AddressFamily);
+                try
+                {
+                    candidateClient.Client.Bind(new IPEndPoint(candidate.LocalInterface.Address, 0));
+                    using var attemptCancellation = CancellationTokenSource.CreateLinkedTokenSource(
+                        cancellationToken);
+                    attemptCancellation.CancelAfter(TimeSpan.FromSeconds(3));
+                    await candidateClient.ConnectAsync(
+                        candidate.Endpoint.Address,
+                        candidate.Endpoint.Port,
+                        attemptCancellation.Token);
+                    client = candidateClient;
+                    selectedCandidate = candidate;
+                    break;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    candidateClient.Dispose();
+                    connectionFailures.Add(
+                        $"{candidate.LocalInterface.InterfaceType} «{candidate.LocalInterface.InterfaceName}» " +
+                        $"({candidate.LocalInterface.Address}) " +
+                        $"-> {candidate.Endpoint.Address}: tiempo de conexión agotado.");
+                }
+                catch (Exception exception) when (exception is SocketException or ArgumentException)
+                {
+                    candidateClient.Dispose();
+                    connectionFailures.Add(
+                        $"{candidate.LocalInterface.InterfaceType} «{candidate.LocalInterface.InterfaceName}» " +
+                        $"({candidate.LocalInterface.Address}) " +
+                        $"-> {candidate.Endpoint.Address}: {exception.Message}");
+                }
+                catch (OperationCanceledException)
+                {
+                    candidateClient.Dispose();
+                    throw;
+                }
+            }
+
+            if (client is null || selectedCandidate is null)
+            {
+                var details = connectionFailures.Count == 0
+                    ? "No hay rutas de red disponibles."
+                    : string.Join(" | ", connectionFailures);
+                throw new IOException($"No se pudo conectar con la Mac por Ethernet ni por Wi-Fi. {details}");
+            }
+
+            var endpoint = selectedCandidate.Endpoint;
             var stream = client.GetStream();
             var serverHello = await ReadMessageAsync<ServerHelloMessage>(stream, cancellationToken);
             if (serverHello.Type != "hello" || serverHello.Version != 2)
@@ -220,13 +281,17 @@ internal sealed class PairingClient : IDisposable
                 },
                 cancellationToken);
 
-            var pairedClient = new PairingClient(client, sessionKey, receiverIdentity);
+            var pairedClient = new PairingClient(
+                client,
+                sessionKey,
+                receiverIdentity,
+                selectedCandidate);
             sessionKey = null;
             return pairedClient;
         }
         catch
         {
-            client.Dispose();
+            client?.Dispose();
             if (sessionKey is not null)
             {
                 CryptographicOperations.ZeroMemory(sessionKey);

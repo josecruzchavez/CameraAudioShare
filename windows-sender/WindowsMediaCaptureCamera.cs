@@ -13,12 +13,12 @@ namespace ShareCameraAudioSender;
 
 internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
 {
-    private const int VideoFrameWidth = 1920;
-    private const int VideoFrameHeight = 1080;
     private const double VideoFrameRate = 60;
     private readonly MediaCapture capture;
     private readonly MediaFrameReader frameReader;
     private readonly SynchronizationContext? ownerContext;
+    private readonly int outputWidth;
+    private readonly int outputHeight;
     private readonly Channel<byte[]> frames = Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(2)
         {
@@ -34,12 +34,16 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
         MediaCapture capture,
         MediaFrameReader frameReader,
         SynchronizationContext? ownerContext,
+        int outputWidth,
+        int outputHeight,
         int frameWidth,
         int frameHeight)
     {
         this.capture = capture;
         this.frameReader = frameReader;
         this.ownerContext = ownerContext;
+        this.outputWidth = outputWidth;
+        this.outputHeight = outputHeight;
         this.frameWidth = frameWidth;
         this.frameHeight = frameHeight;
     }
@@ -49,12 +53,15 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
 
     public static Task<WindowsMediaCaptureCamera> OpenAsync(
         string cameraName,
+        int outputWidth,
+        int outputHeight,
         SynchronizationContext? ownerContext,
         CancellationToken cancellationToken)
     {
         if (ownerContext is null || ReferenceEquals(SynchronizationContext.Current, ownerContext))
         {
-            return OpenOnCurrentContextAsync(cameraName, ownerContext, cancellationToken);
+            return OpenOnCurrentContextAsync(
+                cameraName, outputWidth, outputHeight, ownerContext, cancellationToken);
         }
 
         var completion = new TaskCompletionSource<WindowsMediaCaptureCamera>(
@@ -65,6 +72,8 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
             {
                 var camera = await OpenOnCurrentContextAsync(
                     cameraName,
+                    outputWidth,
+                    outputHeight,
                     ownerContext,
                     cancellationToken);
                 completion.TrySetResult(camera);
@@ -79,6 +88,8 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
 
     private static async Task<WindowsMediaCaptureCamera> OpenOnCurrentContextAsync(
         string cameraName,
+        int outputWidth,
+        int outputHeight,
         SynchronizationContext? ownerContext,
         CancellationToken cancellationToken)
     {
@@ -126,15 +137,15 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
             var supportedFormats = source.SupportedFormats;
             var selectedFormat = supportedFormats
                 .Where(format =>
-                    format.VideoFormat.Width == VideoFrameWidth &&
-                    format.VideoFormat.Height == VideoFrameHeight)
+                    format.VideoFormat.Width == outputWidth &&
+                    format.VideoFormat.Height == outputHeight)
                 .OrderBy(format => Math.Abs(GetFrameRate(format) - VideoFrameRate))
                 .ThenBy(GetFrameRate)
                 .FirstOrDefault()
                 ?? supportedFormats
                     .Where(format =>
-                        format.VideoFormat.Width <= VideoFrameWidth &&
-                        format.VideoFormat.Height <= VideoFrameHeight)
+                        format.VideoFormat.Width <= outputWidth &&
+                        format.VideoFormat.Height <= outputHeight)
                     .OrderByDescending(format =>
                         (long)format.VideoFormat.Width * format.VideoFormat.Height)
                     .ThenBy(format => Math.Abs(GetFrameRate(format) - VideoFrameRate))
@@ -142,8 +153,8 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
                     .FirstOrDefault()
                 ?? supportedFormats
                     .Where(format =>
-                        format.VideoFormat.Width >= VideoFrameWidth &&
-                        format.VideoFormat.Height >= VideoFrameHeight)
+                        format.VideoFormat.Width >= outputWidth &&
+                        format.VideoFormat.Height >= outputHeight)
                     .OrderBy(format =>
                         (long)format.VideoFormat.Width * format.VideoFormat.Height)
                     .ThenBy(format => Math.Abs(GetFrameRate(format) - VideoFrameRate))
@@ -164,6 +175,8 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
                 capture,
                 frameReader,
                 ownerContext,
+                outputWidth,
+                outputHeight,
                 checked((int)(currentFormat?.VideoFormat.Width ?? 0)),
                 checked((int)(currentFormat?.VideoFormat.Height ?? 0)));
             frameReader.FrameArrived += camera.OnFrameArrived;
@@ -268,7 +281,7 @@ internal sealed class WindowsMediaCaptureCamera : IAsyncDisposable
                 using var bgr = new Mat();
                 using var resized = new Mat();
                 Cv2.CvtColor(bgra, bgr, ColorConversionCodes.BGRA2BGR);
-                Cv2.Resize(bgr, resized, new OpenCvSharp.Size(VideoFrameWidth, VideoFrameHeight));
+                Cv2.Resize(bgr, resized, new OpenCvSharp.Size(outputWidth, outputHeight));
                 if (!Cv2.ImEncode(".jpg", resized, out var jpegFrame))
                 {
                     throw new InvalidOperationException(

@@ -167,6 +167,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="240" />
                             </Grid.RowDefinitions>
                             <Grid>
@@ -194,7 +195,22 @@
                                       Style="{StaticResource DeviceSelectorStyle}"
                                       SelectionChanged="CaptureDevice_SelectionChanged" />
 
-                            <Border Grid.Row="3" Margin="0,18,0,0" CornerRadius="11"
+                            <Grid Grid.Row="3" Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="RESOLUCIÓN DE SALIDA"
+                                           Style="{StaticResource LabelStyle}"
+                                           VerticalAlignment="Center" />
+                                <ComboBox x:Name="VideoResolutionSelector"
+                                          Grid.Column="1" Width="190" Height="36"
+                                          Style="{StaticResource DeviceSelectorStyle}"
+                                          SelectionChanged="CaptureDevice_SelectionChanged"
+                                          ToolTip="Resolución de los cuadros enviados a la Mac" />
+                            </Grid>
+
+                            <Border Grid.Row="4" Margin="0,18,0,0" CornerRadius="11"
                                     Background="#111827" BorderBrush="#293548" BorderThickness="1">
                                 <Grid>
                                     <Image x:Name="CameraPreviewImage" Stretch="Uniform" Visibility="Collapsed" />

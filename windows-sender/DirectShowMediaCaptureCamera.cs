@@ -9,8 +9,8 @@ namespace ShareCameraAudioSender;
 
 internal sealed class DirectShowMediaCaptureCamera : ISampleGrabberCB, IDisposable
 {
-    private const int VideoFrameWidth = 1920;
-    private const int VideoFrameHeight = 1080;
+    private readonly int outputWidth;
+    private readonly int outputHeight;
     private readonly Channel<byte[]> frames = Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(2)
         {
@@ -30,12 +30,21 @@ internal sealed class DirectShowMediaCaptureCamera : ISampleGrabberCB, IDisposab
     private int frameStride;
     private bool flipVertical;
 
+    private DirectShowMediaCaptureCamera(int outputWidth, int outputHeight)
+    {
+        this.outputWidth = outputWidth;
+        this.outputHeight = outputHeight;
+    }
+
     public int FrameWidth => frameWidth;
     public int FrameHeight => frameHeight;
 
-    public static DirectShowMediaCaptureCamera Open(string cameraName)
+    public static DirectShowMediaCaptureCamera Open(
+        string cameraName,
+        int outputWidth,
+        int outputHeight)
     {
-        var camera = new DirectShowMediaCaptureCamera();
+        var camera = new DirectShowMediaCaptureCamera(outputWidth, outputHeight);
         try
         {
             camera.Initialize(cameraName);
@@ -235,7 +244,7 @@ internal sealed class DirectShowMediaCaptureCamera : ISampleGrabberCB, IDisposab
                 oriented = topDown;
             }
             Cv2.CvtColor(oriented, bgr, ColorConversionCodes.BGRA2BGR);
-            Cv2.Resize(bgr, resized, new OpenCvSharp.Size(VideoFrameWidth, VideoFrameHeight));
+            Cv2.Resize(bgr, resized, new OpenCvSharp.Size(outputWidth, outputHeight));
             if (!Cv2.ImEncode(".jpg", resized, out var jpegFrame))
             {
                 throw new InvalidOperationException("No se pudo codificar el cuadro DirectShow.");

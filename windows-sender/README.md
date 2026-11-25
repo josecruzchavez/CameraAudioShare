@@ -33,6 +33,9 @@ El emisor busca el receptor automáticamente en la red local. En el primer
 emparejamiento, Windows pide confirmar la Mac y el receptor pide aprobar la PC.
 Después de aprobar ambos equipos una vez, se conectan y reconectan
 automáticamente. Ambos deben estar en la misma red local.
+La conexión intenta primero los adaptadores Ethernet IPv4 activos y enlaza el
+socket a la dirección local de cada adaptador; Wi-Fi queda como respaldo y no
+se desactiva. El estado de conexión muestra la interfaz y las direcciones usadas.
 El diagnóstico de captura muestra discretamente las dimensiones de origen y los
 FPS medidos de los cuadros procesados por Windows. Para confirmar la recepción
 remota, verifica que el contador de video recibido aumente en la Mac.
@@ -42,10 +45,15 @@ si aparece la anterior y deseas usar otra, rechaza esa solicitud para continuar
 la búsqueda.
 
 Al establecer la conexión segura, la captura y transmisión empiezan
-automáticamente. El video solicita 1920 × 1080 a 60 cuadros por segundo y se
-envía como JPEG; si la cámara no admite el modo, se selecciona el formato
-disponible más cercano. El audio se envía como PCM mono de 48 kHz y 16 bits. Si falta o se
-desconecta la cámara, se envía una imagen genérica; si falta el micrófono, se
+automáticamente. El selector de resolución permite enviar 720p (1280 × 720) o
+1080p (1920 × 1080, opción predeterminada) a 60 cuadros por segundo. Cada cuadro
+se ajusta y envía como JPEG con las dimensiones seleccionadas, que el receptor
+puede leer directamente de la imagen; el cambio también reinicia la captura
+local y se conserva al guardar la selección o conectar la Mac. Si la cámara no
+admite el modo de captura elegido, se selecciona el formato disponible más
+cercano y se ajusta la salida a la resolución seleccionada. El audio se envía
+como PCM mono de 48 kHz y 16 bits. Si falta o se desconecta la cámara, se envía
+una imagen genérica en la resolución seleccionada; si falta el micrófono, se
 envía silencio. El receptor Mac muestra la vista previa y el estado de recepción.
 La captura intenta primero Windows Media Capture y luego abre el filtro
 DirectShow por su nombre exacto; esto permite probar cámaras virtuales que no

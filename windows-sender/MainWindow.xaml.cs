@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security;
@@ -18,6 +19,11 @@ public partial class MainWindow : System.Windows.Window
     private const string StartupRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string StartupValueName = "GDW-ShareCameraAudio";
     private const string BackgroundArgument = "--background";
+    private static readonly VideoResolutionOption[] VideoResolutionOptions =
+    [
+        new("720p · 1280 × 720", VideoResolution.Hd720p),
+        new("1080p · 1920 × 1080", VideoResolution.FullHd1080p)
+    ];
     private readonly string identityPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "GDW",
@@ -40,6 +46,9 @@ public partial class MainWindow : System.Windows.Window
     private ReceiverDiscoveryService? discoveryService;
     private ReceiverEndpoint? lastReceiver;
     private ReceiverEndpoint? currentReceiver;
+    private readonly List<ReceiverEndpoint> discoveredReceiverEndpoints = new();
+    private CancellationTokenSource? discoveryBatchCancellation;
+    private string? pendingReceiverName;
     private bool connectionAttemptInProgress;
     private int connectionAttemptVersion;
     private readonly HashSet<string> rejectedReceiverIdentities = new(StringComparer.Ordinal);
@@ -114,6 +123,10 @@ public partial class MainWindow : System.Windows.Window
             MicrophoneSelector.SelectedItem = FindSavedDevice(
                 microphones, settings.MicrophoneIndex, settings.MicrophoneName)
                 ?? (settings.MicrophoneIndex is null ? microphones.FirstOrDefault() : null);
+            VideoResolutionSelector.ItemsSource = VideoResolutionOptions;
+            VideoResolutionSelector.DisplayMemberPath = nameof(VideoResolutionOption.Label);
+            VideoResolutionSelector.SelectedValuePath = nameof(VideoResolutionOption.Value);
+            VideoResolutionSelector.SelectedValue = settings.VideoResolution;
         }
         finally
         {
@@ -144,6 +157,11 @@ public partial class MainWindow : System.Windows.Window
         try
         {
             settings = JsonSerializer.Deserialize<SenderSettings>(File.ReadAllText(settingsPath)) ?? new();
+            if (!Enum.IsDefined(typeof(VideoResolution), settings.VideoResolution))
+            {
+                settings.VideoResolution = VideoResolution.FullHd1080p;
+                settingsWarning = "La resolución guardada no era válida; se restauró 1080p.";
+            }
         }
         catch (JsonException exception)
         {
@@ -248,6 +266,12 @@ public partial class MainWindow : System.Windows.Window
     {
         if (IsLoaded && !updatingDevices)
         {
+            if (ReferenceEquals(sender, VideoResolutionSelector) &&
+                VideoResolutionSelector.SelectedValue is VideoResolution resolution)
+            {
+                settings.VideoResolution = resolution;
+            }
+
             RestartCaptureForCurrentSelection();
         }
     }
@@ -330,16 +354,82 @@ public partial class MainWindow : System.Windows.Window
         Dispatcher.BeginInvoke(() =>
         {
             lastReceiver = endpoint;
-            if (pairingClient is null &&
-                !connectionAttemptInProgress &&
-                !rejectedReceiverNames.Contains(endpoint.Name))
+            if (!discoveredReceiverEndpoints.Contains(endpoint))
             {
-                _ = ConnectAutomaticallyAsync(endpoint);
+                discoveredReceiverEndpoints.Add(endpoint);
+            }
+
+            if (pairingClient is not null ||
+                connectionAttemptInProgress ||
+                rejectedReceiverNames.Contains(endpoint.Name))
+            {
+                return;
+            }
+
+            pendingReceiverName ??= endpoint.Name;
+            if (string.Equals(pendingReceiverName, endpoint.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                ScheduleReceiverConnection();
             }
         });
     }
 
-    private async Task ConnectAutomaticallyAsync(ReceiverEndpoint endpoint)
+    private void ScheduleReceiverConnection()
+    {
+        discoveryBatchCancellation?.Cancel();
+        var cancellation = new CancellationTokenSource();
+        discoveryBatchCancellation = cancellation;
+        _ = ConnectAfterDiscoveryBatchAsync(cancellation);
+    }
+
+    private async Task ConnectAfterDiscoveryBatchAsync(CancellationTokenSource cancellation)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellation.Token);
+            if (!ReferenceEquals(discoveryBatchCancellation, cancellation))
+            {
+                return;
+            }
+
+            discoveryBatchCancellation = null;
+            var receiverName = pendingReceiverName;
+            pendingReceiverName = null;
+            if (receiverName is null || pairingClient is not null || connectionAttemptInProgress)
+            {
+                return;
+            }
+
+            var endpoints = GetKnownReceiverEndpoints(receiverName);
+            if (endpoints.Count > 0)
+            {
+                await ConnectAutomaticallyAsync(endpoints);
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(discoveryBatchCancellation, cancellation))
+            {
+                discoveryBatchCancellation = null;
+            }
+            cancellation.Dispose();
+        }
+    }
+
+    private IReadOnlyList<ReceiverEndpoint> GetKnownReceiverEndpoints(string receiverName)
+    {
+        return discoveredReceiverEndpoints
+            .Where(endpoint => string.Equals(
+                endpoint.Name,
+                receiverName,
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+    }
+
+    private async Task ConnectAutomaticallyAsync(IReadOnlyList<ReceiverEndpoint> endpoints)
     {
         if (deviceIdentity is null)
         {
@@ -347,16 +437,33 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
+        if (endpoints.Count == 0)
+        {
+            return;
+        }
+
         var attemptVersion = connectionAttemptVersion;
         connectionAttemptInProgress = true;
-        ConnectionStatusText.Text = $"Mac «{endpoint.Name}» detectada. Verificando identidad...";
+        ConnectionStatusText.Text =
+            $"Mac «{endpoints[0].Name}» detectada. Priorizando Ethernet; Wi-Fi quedará como respaldo...";
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         connectCancellation = cancellation;
 
         try
         {
+            var localInterfaces = LocalNetworkInterfaceSelector.GetAvailableAddresses();
+            if (localInterfaces.Count == 0)
+            {
+                throw new IOException("No hay adaptadores Ethernet o Wi-Fi activos con una dirección IPv4.");
+            }
+
+            var candidates = localInterfaces
+                .OrderBy(localInterface => localInterface.InterfaceType == "Ethernet" ? 0 : 1)
+                .SelectMany(localInterface => endpoints.Select(endpoint =>
+                    new ReceiverConnectionCandidate(endpoint, localInterface)))
+                .ToArray();
             var session = await PairingClient.ConnectAsync(
-                endpoint,
+                candidates,
                 deviceIdentity,
                 settings.TrustedReceiverPublicKey,
                 ApproveReceiverAsync,
@@ -372,7 +479,7 @@ public partial class MainWindow : System.Windows.Window
                 throw new IOException("El receptor cerró la conexión durante el emparejamiento.");
             }
             pairingClient = session;
-            currentReceiver = endpoint;
+            currentReceiver = session.SelectedReceiver;
             session.Disconnected += () => Dispatcher.BeginInvoke(() => HandleDisconnection(session));
             session.CameraUsageChanged += isInUse => Dispatcher.BeginInvoke(() =>
             {
@@ -393,13 +500,15 @@ public partial class MainWindow : System.Windows.Window
             }
 
             ConnectionStatusText.Text =
-                $"Conexión segura con «{endpoint.Name}».";
+                $"Conexión segura con «{session.SelectedReceiver.Name}» por " +
+                $"{session.LocalInterface.InterfaceType} «{session.LocalInterface.InterfaceName}» " +
+                $"({session.LocalAddress}) hacia {session.SelectedReceiver.Address}.";
             StartMediaCapture(session);
         }
         catch (Exception exception) when (
             exception is SocketException or IOException or InvalidDataException or ArgumentException
                 or CryptographicException or System.Text.Json.JsonException or FormatException
-                or OperationCanceledException or InvalidOperationException)
+                or OperationCanceledException or InvalidOperationException or NetworkInformationException)
         {
             if (attemptVersion == connectionAttemptVersion)
             {
@@ -451,6 +560,7 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
+        var receiverName = currentReceiver?.Name ?? lastReceiver?.Name;
         session.Dispose();
         mediaCapture?.Dispose();
         mediaCapture = null;
@@ -463,9 +573,14 @@ public partial class MainWindow : System.Windows.Window
         {
             StartLocalMonitoring();
         }
-        if (lastReceiver is not null && !connectionAttemptInProgress)
+        if (receiverName is not null && !connectionAttemptInProgress)
         {
-            _ = ConnectAutomaticallyAsync(lastReceiver);
+            var endpoints = GetKnownReceiverEndpoints(receiverName);
+            if (endpoints.Count == 0 && lastReceiver is not null)
+            {
+                endpoints = [lastReceiver];
+            }
+            _ = ConnectAutomaticallyAsync(endpoints);
         }
     }
 
@@ -474,6 +589,8 @@ public partial class MainWindow : System.Windows.Window
         var receiverToForget = currentReceiver ?? lastReceiver;
         connectionAttemptVersion++;
         connectCancellation?.Cancel();
+        discoveryBatchCancellation?.Cancel();
+        pendingReceiverName = null;
 
         var previousSession = pairingClient;
         pairingClient = null;
@@ -516,6 +633,7 @@ public partial class MainWindow : System.Windows.Window
         }
 
         connectCancellation?.Cancel();
+        discoveryBatchCancellation?.Cancel();
         mediaCapture?.Dispose();
         pairingClient?.Dispose();
         discoveryService?.Dispose();
@@ -618,6 +736,7 @@ public partial class MainWindow : System.Windows.Window
                 camera?.Index ?? settings.CameraIndex,
                 camera?.Name ?? settings.CameraName,
                 microphone?.Index ?? settings.MicrophoneIndex,
+                settings.VideoResolution,
                 cameraPreviewEnabled);
             if (session is not null)
             {
@@ -747,8 +866,11 @@ public partial class MainWindow : System.Windows.Window
         public string? CameraName { get; set; }
         public int? MicrophoneIndex { get; set; }
         public string? MicrophoneName { get; set; }
+        public VideoResolution VideoResolution { get; set; } = VideoResolution.FullHd1080p;
         public string? TrustedReceiverPublicKey { get; set; }
     }
+
+    private sealed record VideoResolutionOption(string Label, VideoResolution Value);
 
     private sealed record CaptureDevice(int Index, string Name);
 }
