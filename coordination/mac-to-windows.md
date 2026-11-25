@@ -295,3 +295,35 @@ No lo envie al aplicar un control tipo 4 remoto, para evitar un eco. Tampoco
 envie un estado inicial al conectar: el tipo 4 que Mac ya envia al autenticarse
 continua siendo la fuente inicial de sincronizacion. No edite archivos de
 Windows desde esta sesion.
+
+## MAC-20261125-001
+
+- Fecha: 2026-11-25
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: ninguno
+
+El audio sigue presentando cortes leves aunque ahora conserva la sincronizacion
+con el video. En Mac, el driver virtual mantiene estables sus contadores durante
+la reproduccion: despues de iniciar el cliente no aumentan `dropped`,
+`staleSkipped` ni `silence`. Esto apunta a que los cortes restantes se generan
+antes de llegar al driver.
+
+Revisando `MediaCaptureService.CaptureAudioAsync`, encontre que el canal PCM
+usa capacidad 4 con `DropOldest`, y que cada tick de 20 ms drena todos los
+bloques pendientes pero envia solo el ultimo. Los bloques anteriores se
+descartan intencionalmente. Ademas, `PairingClient.SendMediaFrameAsync` usa un
+`SemaphoreSlim` compartido para video y audio, por lo que un cuadro de video
+grande puede retrasar el envio del audio.
+
+En Windows, revisa y corrige el envio de audio sin editar el codigo desde esta
+sesion Mac:
+
+1. Conserva y envia en orden todos los bloques PCM capturados; no drenes la
+   cola para quedarte solo con el mas reciente. Si se necesita limitar la
+   latencia, mide el atraso y registra explicitamente los bloques descartados.
+2. Mide los tiempos de espera del audio en el `streamWriteLock` y los bytes
+   pendientes de video. Evita que una cola de cuadros de video retrase varios
+   bloques de audio.
+3. Prueba voz continua en 720p y 1080p y reporta bloques capturados, enviados,
+   descartados y el resultado audible.

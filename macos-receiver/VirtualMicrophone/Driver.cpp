@@ -25,7 +25,9 @@ constexpr UInt32 SampleRate = 48000;
 constexpr UInt32 ChannelCount = 1;
 constexpr UInt16 AudioPort = 48761;
 constexpr size_t PacketSamples = SampleRate / 50;
-constexpr size_t RingCapacity = PacketSamples * 2;
+constexpr size_t RingCapacity = SampleRate;
+constexpr size_t PrebufferSamples = PacketSamples * 3;
+constexpr size_t MaxBufferedSamples = SampleRate / 4;
 
 os_log_t AudioLogger()
 {
@@ -67,6 +69,7 @@ public:
         const size_t requested = bytesCount / sizeof(SInt16);
         const size_t read = Read(output, requested);
         std::fill(output + read, output + requested, 0);
+        silenceSamples_.fetch_add(requested - read, std::memory_order_relaxed);
         readCalls_.fetch_add(1, std::memory_order_relaxed);
         if (client) {
             lastClientPID_.store(client->GetProcessID(), std::memory_order_relaxed);
@@ -77,8 +80,22 @@ private:
     size_t Read(SInt16* output, size_t count)
     {
         const size_t writeIndex = writeIndex_.load(std::memory_order_acquire);
-        const size_t readIndex = readIndex_.load(std::memory_order_relaxed);
-        const size_t available = writeIndex - readIndex;
+        size_t readIndex = readIndex_.load(std::memory_order_relaxed);
+        size_t available = writeIndex - readIndex;
+        const bool isPriming = !primed_.load(std::memory_order_relaxed);
+        if (isPriming) {
+            if (available < PrebufferSamples) {
+                return 0;
+            }
+            primed_.store(true, std::memory_order_relaxed);
+        }
+        if ((isPriming || available > MaxBufferedSamples) && available > PrebufferSamples) {
+            const size_t staleSamples = available - PrebufferSamples;
+            readIndex += staleSamples;
+            available = PrebufferSamples;
+            readIndex_.store(readIndex, std::memory_order_release);
+            staleSamplesSkipped_.fetch_add(staleSamples, std::memory_order_relaxed);
+        }
         const size_t countToRead = std::min(count, available);
         size_t nonzeroSamples = 0;
         for (size_t i = 0; i < countToRead; ++i) {
@@ -88,6 +105,9 @@ private:
         readIndex_.store(readIndex + countToRead, std::memory_order_release);
         samplesRead_.fetch_add(countToRead, std::memory_order_relaxed);
         nonzeroSamplesRead_.fetch_add(nonzeroSamples, std::memory_order_relaxed);
+        if (countToRead == 0) {
+            primed_.store(false, std::memory_order_relaxed);
+        }
         return countToRead;
     }
 
@@ -150,7 +170,8 @@ private:
             if (packetCount % 50 == 0) {
                 os_log_with_type(AudioLogger(), OS_LOG_TYPE_INFO,
                     "Audio stats: UDP packets=%llu samples=%llu dropped=%llu; "
-                    "Core Audio reads=%llu samples=%llu nonzero=%llu clientPID=%d",
+                    "Core Audio reads=%llu samples=%llu nonzero=%llu silence=%llu "
+                    "staleSkipped=%llu clientPID=%d",
                     static_cast<unsigned long long>(packetCount),
                     static_cast<unsigned long long>(
                         receivedSamples_.load(std::memory_order_relaxed)),
@@ -162,6 +183,10 @@ private:
                         samplesRead_.load(std::memory_order_relaxed)),
                     static_cast<unsigned long long>(
                         nonzeroSamplesRead_.load(std::memory_order_relaxed)),
+                    static_cast<unsigned long long>(
+                        silenceSamples_.load(std::memory_order_relaxed)),
+                    static_cast<unsigned long long>(
+                        staleSamplesSkipped_.load(std::memory_order_relaxed)),
                     static_cast<int>(lastClientPID_.load(std::memory_order_relaxed)));
             }
         }
@@ -177,7 +202,10 @@ private:
     std::atomic<uint64_t> readCalls_{0};
     std::atomic<uint64_t> samplesRead_{0};
     std::atomic<uint64_t> nonzeroSamplesRead_{0};
+    std::atomic<uint64_t> silenceSamples_{0};
+    std::atomic<uint64_t> staleSamplesSkipped_{0};
     std::atomic<pid_t> lastClientPID_{0};
+    std::atomic<bool> primed_{false};
     int socket_ = -1;
     std::thread listener_;
 };
@@ -192,7 +220,7 @@ std::shared_ptr<aspl::Driver> CreateDriver()
     deviceParameters.ModelUID = "com.gdw.sharecameraaudio";
     deviceParameters.SampleRate = SampleRate;
     deviceParameters.ChannelCount = ChannelCount;
-    deviceParameters.Latency = RingCapacity;
+    deviceParameters.Latency = PrebufferSamples;
 
     auto device = std::make_shared<aspl::Device>(context, deviceParameters);
     aspl::StreamParameters streamParameters;
