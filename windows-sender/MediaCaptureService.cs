@@ -20,6 +20,7 @@ internal sealed class MediaCaptureService : IDisposable
     ];
     private const byte VideoFrameType = 1;
     private const byte AudioFrameType = 2;
+    private const byte H264VideoFrameType = 5;
     private const int AudioSampleRate = 48_000;
     private const int AudioChannels = 1;
     private const int AudioBitsPerSample = 16;
@@ -33,6 +34,7 @@ internal sealed class MediaCaptureService : IDisposable
     private readonly int? cameraIndex;
     private readonly string? cameraName;
     private readonly int? microphoneIndex;
+    private readonly VideoEncoding videoEncoding;
     private readonly int videoFrameWidth;
     private readonly int videoFrameHeight;
     private readonly SynchronizationContext? ownerContext;
@@ -40,6 +42,7 @@ internal sealed class MediaCaptureService : IDisposable
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly object statusLock = new();
     private readonly byte[] fallbackFrame;
+    private readonly Channel<CapturedVideoFrame> outgoingVideoFrames;
     private readonly HashSet<int> blackCameraProfiles = new();
     private readonly Stopwatch audioMeterClock = Stopwatch.StartNew();
     private readonly Stopwatch audioDiagnosticsClock = Stopwatch.StartNew();
@@ -53,23 +56,35 @@ internal sealed class MediaCaptureService : IDisposable
     private int captureMetricsFrameCount;
     private int cameraProfileIndex;
     private int previewEnabled;
+    private int audioQueueDepth;
     private long audioCapturedBlocks;
     private long audioSentBlocks;
     private long audioDroppedBlocks;
     private long audioQueueDelayTotalTicks;
     private long audioQueueDelaySamples;
     private long audioMaxQueueDelayTicks;
+    private long queuedVideoBytes;
+    private long videoDroppedFrames;
+    private long videoSentFrames;
+    private long lastVideoQueueDelayTicks;
+    private long maxVideoQueueDelayTicks;
+    private long lastVideoSendDurationTicks;
+    private long maxVideoSendDurationTicks;
+    private long lastVideoSendIntervalTicks;
+    private long maxVideoSendIntervalTicks;
+    private long lastVideoSendCompletedTimestamp;
+    private string currentVideoEncodingStatus;
     private string? windowsCaptureError;
     private string? directShowCaptureError;
 
     private readonly record struct AudioChunk(byte[] Samples, long CapturedTimestamp);
-
     public MediaCaptureService(
         PairingClient? session,
         int? cameraIndex,
         string? cameraName,
         int? microphoneIndex,
         VideoResolution videoResolution,
+        VideoEncoding videoEncoding,
         bool previewEnabled)
     {
         var (width, height) = VideoResolutionInfo.GetDimensions(videoResolution);
@@ -79,8 +94,24 @@ internal sealed class MediaCaptureService : IDisposable
         this.cameraIndex = cameraIndex;
         this.cameraName = cameraName;
         this.microphoneIndex = microphoneIndex;
+        this.videoEncoding = videoEncoding;
         ownerContext = SynchronizationContext.Current;
         this.previewEnabled = previewEnabled ? 1 : 0;
+        currentVideoEncodingStatus = videoEncoding == VideoEncoding.H264Nvenc
+            ? "H.264 NVENC"
+            : "JPEG";
+        outgoingVideoFrames = Channel.CreateBounded<CapturedVideoFrame>(
+            new BoundedChannelOptions(1)
+            {
+                FullMode = BoundedChannelFullMode.DropOldest,
+                SingleReader = true,
+                SingleWriter = true
+            },
+            droppedFrame =>
+            {
+                Interlocked.Add(ref queuedVideoBytes, -droppedFrame.Payload.Length);
+                Interlocked.Increment(ref videoDroppedFrames);
+            });
         videoStatus = session is null && !previewEnabled
             ? "Vista previa local apagada."
             : "Preparando video.";
@@ -97,6 +128,10 @@ internal sealed class MediaCaptureService : IDisposable
     {
         AudioLevelChanged?.Invoke(0);
         var cancellationToken = cancellation.Token;
+        if (session is not null)
+        {
+            _ = Task.Run(() => SendVideoFramesSafelyAsync(cancellationToken));
+        }
         _ = Task.Run(() => CaptureVideoSafelyAsync(cancellationToken));
         _ = Task.Run(() => CaptureAudioSafelyAsync(cancellationToken));
     }
@@ -303,7 +338,7 @@ internal sealed class MediaCaptureService : IDisposable
                             {
                                 PreviewFrameAvailable?.Invoke(fallbackFrame);
                             }
-                            await SendFrameAsync(VideoFrameType, fallbackFrame, cancellationToken);
+                            QueueVideoFrame(fallbackFrame);
                             await Task.Delay(VideoFrameInterval, cancellationToken);
                             continue;
                         }
@@ -329,7 +364,7 @@ internal sealed class MediaCaptureService : IDisposable
                             {
                                 PreviewFrameAvailable?.Invoke(jpegFrame);
                             }
-                            await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
+                            QueueVideoFrame(jpegFrame);
                             RecordCaptureMetrics(backend.ToString(), videoFrameWidth, videoFrameHeight);
                         }
 
@@ -357,7 +392,7 @@ internal sealed class MediaCaptureService : IDisposable
                 {
                     PreviewFrameAvailable?.Invoke(fallbackFrame);
                 }
-                await SendFrameAsync(VideoFrameType, fallbackFrame, cancellationToken);
+                QueueVideoFrame(fallbackFrame);
             }
 
             if (previewStopped)
@@ -427,7 +462,7 @@ internal sealed class MediaCaptureService : IDisposable
             {
                 PreviewFrameAvailable?.Invoke(jpegFrame);
             }
-            await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
+            QueueVideoFrame(jpegFrame);
             RecordCaptureMetrics(
                 "Windows Media Capture",
                 videoFrameWidth,
@@ -472,7 +507,7 @@ internal sealed class MediaCaptureService : IDisposable
             {
                 PreviewFrameAvailable?.Invoke(jpegFrame);
             }
-            await SendFrameAsync(VideoFrameType, jpegFrame, cancellationToken);
+            QueueVideoFrame(jpegFrame);
             RecordCaptureMetrics(
                 "DirectShow",
                 videoFrameWidth,
@@ -488,7 +523,7 @@ internal sealed class MediaCaptureService : IDisposable
     {
         while (!cancellationToken.IsCancellationRequested)
         {
-            await SendFrameAsync(VideoFrameType, fallbackFrame, cancellationToken);
+            QueueVideoFrame(fallbackFrame);
             await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
         }
     }
@@ -561,12 +596,12 @@ internal sealed class MediaCaptureService : IDisposable
                         var queueDelay = Stopwatch.GetElapsedTime(chunk.CapturedTimestamp);
                         RecordAudioQueueDelay(queueDelay);
                         PublishAudioLevel(MeasureAudioLevel(chunk.Samples));
-                        PublishAudioDiagnostics(chunks.Reader.Count);
+                        PublishMediaDiagnostics(chunks.Reader.Count);
                         if (session is not null)
                         {
                             await SendFrameAsync(AudioFrameType, chunk.Samples, cancellationToken);
                             Interlocked.Increment(ref audioSentBlocks);
-                            PublishAudioDiagnostics(chunks.Reader.Count);
+                            PublishMediaDiagnostics(chunks.Reader.Count);
                         }
                     }
                 }
@@ -782,8 +817,12 @@ internal sealed class MediaCaptureService : IDisposable
         }
     }
 
-    private void PublishAudioDiagnostics(int queuedBlocks)
+    private void PublishMediaDiagnostics(int? queuedAudioBlocks = null)
     {
+        if (queuedAudioBlocks is int queueDepth)
+        {
+            Volatile.Write(ref audioQueueDepth, queueDepth);
+        }
         if (audioDiagnosticsClock.Elapsed < TimeSpan.FromSeconds(1))
         {
             return;
@@ -802,15 +841,36 @@ internal sealed class MediaCaptureService : IDisposable
                               (double)TimeSpan.TicksPerMillisecond;
         var lastLockWaitMs = session?.LastAudioWriteLockWait.TotalMilliseconds ?? 0;
         var maxLockWaitMs = session?.MaxAudioWriteLockWait.TotalMilliseconds ?? 0;
-        var pendingVideoBytes = session?.PendingVideoBytes ?? 0;
+        var currentAudioQueueDepth = Volatile.Read(ref audioQueueDepth);
+        var pendingVideoBytes = Interlocked.Read(ref queuedVideoBytes) +
+                                (session?.PendingVideoBytes ?? 0);
+        var videoSent = Interlocked.Read(ref videoSentFrames);
+        var videoDropped = Interlocked.Read(ref videoDroppedFrames);
+        var lastVideoQueueDelayMs = Interlocked.Read(ref lastVideoQueueDelayTicks) /
+                                    (double)TimeSpan.TicksPerMillisecond;
+        var maxVideoQueueDelayMs = Interlocked.Read(ref maxVideoQueueDelayTicks) /
+                                   (double)TimeSpan.TicksPerMillisecond;
+        var lastVideoSendMs = Interlocked.Read(ref lastVideoSendDurationTicks) /
+                              (double)TimeSpan.TicksPerMillisecond;
+        var maxVideoSendMs = Interlocked.Read(ref maxVideoSendDurationTicks) /
+                             (double)TimeSpan.TicksPerMillisecond;
+        var lastVideoIntervalMs = Interlocked.Read(ref lastVideoSendIntervalTicks) /
+                                  (double)TimeSpan.TicksPerMillisecond;
+        var maxVideoIntervalMs = Interlocked.Read(ref maxVideoSendIntervalTicks) /
+                                 (double)TimeSpan.TicksPerMillisecond;
 
         lock (statusLock)
         {
             audioDiagnosticsStatus =
                 $"Audio: {captured} capturados / {sent} enviados / {dropped} descartados; " +
-                $"cola {queuedBlocks}/{AudioChunkCapacity}, demora {averageQueueDelayMs:0.0}/" +
+                $"cola {currentAudioQueueDepth}/{AudioChunkCapacity}, demora {averageQueueDelayMs:0.0}/" +
                 $"{maxQueueDelayMs:0.0} ms media/máx.; espera lock {lastLockWaitMs:0.0}/" +
-                $"{maxLockWaitMs:0.0} ms últ./máx.; video pendiente {pendingVideoBytes:N0} B.";
+                $"{maxLockWaitMs:0.0} ms últ./máx.; video {videoSent} enviados / " +
+                $"{videoDropped} reemplazados ({currentVideoEncodingStatus}); " +
+                $"pendiente {pendingVideoBytes:N0} B; " +
+                $"cola {lastVideoQueueDelayMs:0.0}/{maxVideoQueueDelayMs:0.0} ms; " +
+                $"envío {lastVideoSendMs:0.0}/{maxVideoSendMs:0.0} ms; " +
+                $"intervalo {lastVideoIntervalMs:0.0}/{maxVideoIntervalMs:0.0} ms últ./máx.";
             PublishCombinedStatusLocked();
         }
     }
@@ -821,18 +881,153 @@ internal sealed class MediaCaptureService : IDisposable
         Interlocked.Increment(ref audioQueueDelaySamples);
 
         var delayTicks = delay.Ticks;
-        var maxDelayTicks = Interlocked.Read(ref audioMaxQueueDelayTicks);
-        while (delayTicks > maxDelayTicks)
+        UpdateMaximum(ref audioMaxQueueDelayTicks, delayTicks);
+    }
+
+    private void QueueVideoFrame(byte[] payload)
+    {
+        if (session is null)
         {
-            var previousMax = Interlocked.CompareExchange(
-                ref audioMaxQueueDelayTicks,
-                delayTicks,
-                maxDelayTicks);
-            if (previousMax == maxDelayTicks)
+            return;
+        }
+
+        var timestampMicroseconds = (long)(
+            clock.ElapsedTicks * 1_000_000.0 / Stopwatch.Frequency);
+        var frame = new CapturedVideoFrame(payload, timestampMicroseconds, Stopwatch.GetTimestamp());
+        Interlocked.Add(ref queuedVideoBytes, payload.Length);
+        if (!outgoingVideoFrames.Writer.TryWrite(frame))
+        {
+            Interlocked.Add(ref queuedVideoBytes, -payload.Length);
+            Interlocked.Increment(ref videoDroppedFrames);
+        }
+        PublishMediaDiagnostics();
+    }
+
+    private async Task SendVideoFramesSafelyAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (videoEncoding == VideoEncoding.H264Nvenc)
+            {
+                try
+                {
+                    await SendH264VideoFramesAsync(cancellationToken);
+                }
+                catch (Exception exception) when (
+                    exception is IOException or InvalidDataException or
+                        InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    currentVideoEncodingStatus = "JPEG (fallback)";
+                    SetVideoStatus(
+                        $"No se pudo usar H.264 NVENC; se continúa con JPEG. {exception.Message}");
+                    await SendJpegVideoFramesAsync(cancellationToken);
+                }
+            }
+            else
+            {
+                await SendJpegVideoFramesAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (IOException exception)
+        {
+            SetVideoStatus($"Se detuvo el envío de video: {exception.Message}");
+        }
+    }
+
+    private async Task SendJpegVideoFramesAsync(CancellationToken cancellationToken)
+    {
+        while (await outgoingVideoFrames.Reader.WaitToReadAsync(cancellationToken))
+        {
+            while (outgoingVideoFrames.Reader.TryRead(out var frame))
+            {
+                Interlocked.Add(ref queuedVideoBytes, -frame.Payload.Length);
+                await SendEncodedVideoFrameAsync(
+                    VideoFrameType,
+                    frame.Payload,
+                    frame.TimestampMicroseconds,
+                    frame.CapturedTimestamp,
+                    cancellationToken);
+            }
+        }
+    }
+
+    private async Task SendH264VideoFramesAsync(CancellationToken cancellationToken)
+    {
+        using var encoder = new FfmpegH264Encoder(
+            videoFrameWidth,
+            videoFrameHeight,
+            VideoFrameRate);
+        await encoder.RunAsync(
+            outgoingVideoFrames.Reader,
+            frame => Interlocked.Add(ref queuedVideoBytes, -frame.Payload.Length),
+            async (frame, token) => await SendEncodedVideoFrameAsync(
+                H264VideoFrameType,
+                frame.Payload,
+                frame.TimestampMicroseconds,
+                frame.CapturedTimestamp,
+                token),
+            cancellationToken);
+    }
+
+    private async Task SendEncodedVideoFrameAsync(
+        byte frameType,
+        byte[] payload,
+        long timestampMicroseconds,
+        long capturedTimestamp,
+        CancellationToken cancellationToken)
+    {
+        var queueDelay = Stopwatch.GetElapsedTime(capturedTimestamp);
+        Interlocked.Exchange(ref lastVideoQueueDelayTicks, queueDelay.Ticks);
+        UpdateMaximum(ref maxVideoQueueDelayTicks, queueDelay.Ticks);
+
+        var sendStarted = Stopwatch.GetTimestamp();
+        await session!.SendMediaFrameAsync(
+            frameType,
+            timestampMicroseconds,
+            payload,
+            cancellationToken);
+        var sendDuration = Stopwatch.GetElapsedTime(sendStarted);
+        Interlocked.Exchange(ref lastVideoSendDurationTicks, sendDuration.Ticks);
+        UpdateMaximum(ref maxVideoSendDurationTicks, sendDuration.Ticks);
+        Interlocked.Increment(ref videoSentFrames);
+
+        var completedTimestamp = Stopwatch.GetTimestamp();
+        var previousCompletedTimestamp = Interlocked.Exchange(
+            ref lastVideoSendCompletedTimestamp,
+            completedTimestamp);
+        if (previousCompletedTimestamp != 0)
+        {
+            var sendInterval = Stopwatch.GetElapsedTime(
+                previousCompletedTimestamp,
+                completedTimestamp);
+            Interlocked.Exchange(ref lastVideoSendIntervalTicks, sendInterval.Ticks);
+            UpdateMaximum(ref maxVideoSendIntervalTicks, sendInterval.Ticks);
+        }
+        PublishMediaDiagnostics();
+    }
+
+    private static void UpdateMaximum(ref long maximum, long value)
+    {
+        var currentMaximum = Interlocked.Read(ref maximum);
+        while (value > currentMaximum)
+        {
+            var previousMaximum = Interlocked.CompareExchange(
+                ref maximum,
+                value,
+                currentMaximum);
+            if (previousMaximum == currentMaximum)
             {
                 break;
             }
-            maxDelayTicks = previousMax;
+            currentMaximum = previousMaximum;
         }
     }
 

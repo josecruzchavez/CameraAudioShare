@@ -24,6 +24,11 @@ public partial class MainWindow : System.Windows.Window
         new("720p · 1280 × 720", VideoResolution.Hd720p),
         new("1080p · 1920 × 1080", VideoResolution.FullHd1080p)
     ];
+    private static readonly VideoEncodingOption[] VideoEncodingOptions =
+    [
+        new("JPEG · compatible", VideoEncoding.Jpeg),
+        new("H.264 NVENC · experimental", VideoEncoding.H264Nvenc)
+    ];
     private readonly string identityPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "GDW",
@@ -127,6 +132,10 @@ public partial class MainWindow : System.Windows.Window
             VideoResolutionSelector.DisplayMemberPath = nameof(VideoResolutionOption.Label);
             VideoResolutionSelector.SelectedValuePath = nameof(VideoResolutionOption.Value);
             VideoResolutionSelector.SelectedValue = settings.VideoResolution;
+            VideoEncodingSelector.ItemsSource = VideoEncodingOptions;
+            VideoEncodingSelector.DisplayMemberPath = nameof(VideoEncodingOption.Label);
+            VideoEncodingSelector.SelectedValuePath = nameof(VideoEncodingOption.Value);
+            VideoEncodingSelector.SelectedValue = settings.VideoEncoding;
         }
         finally
         {
@@ -161,6 +170,11 @@ public partial class MainWindow : System.Windows.Window
             {
                 settings.VideoResolution = VideoResolution.FullHd1080p;
                 settingsWarning = "La resolución guardada no era válida; se restauró 1080p.";
+            }
+            if (!Enum.IsDefined(typeof(VideoEncoding), settings.VideoEncoding))
+            {
+                settings.VideoEncoding = VideoEncoding.Jpeg;
+                settingsWarning = "La codificación guardada no era válida; se restauró JPEG.";
             }
         }
         catch (JsonException exception)
@@ -270,6 +284,11 @@ public partial class MainWindow : System.Windows.Window
                 VideoResolutionSelector.SelectedValue is VideoResolution resolution)
             {
                 settings.VideoResolution = resolution;
+            }
+            if (ReferenceEquals(sender, VideoEncodingSelector) &&
+                VideoEncodingSelector.SelectedValue is VideoEncoding videoEncoding)
+            {
+                settings.VideoEncoding = videoEncoding;
             }
 
             RestartCaptureForCurrentSelection();
@@ -764,6 +783,7 @@ public partial class MainWindow : System.Windows.Window
                 camera?.Name ?? settings.CameraName,
                 microphone?.Index ?? settings.MicrophoneIndex,
                 settings.VideoResolution,
+                settings.VideoEncoding,
                 cameraPreviewEnabled);
             mediaCapture = captureService;
             captureService.CaptureMetricsChanged += message =>
@@ -890,10 +910,12 @@ public partial class MainWindow : System.Windows.Window
         public int? MicrophoneIndex { get; set; }
         public string? MicrophoneName { get; set; }
         public VideoResolution VideoResolution { get; set; } = VideoResolution.FullHd1080p;
+        public VideoEncoding VideoEncoding { get; set; } = VideoEncoding.Jpeg;
         public string? TrustedReceiverPublicKey { get; set; }
     }
 
     private sealed record VideoResolutionOption(string Label, VideoResolution Value);
+    private sealed record VideoEncodingOption(string Label, VideoEncoding Value);
 
     private sealed record CaptureDevice(int Index, string Name);
 }

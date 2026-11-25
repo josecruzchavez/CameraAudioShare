@@ -324,3 +324,31 @@ Windows. FFmpeg no esta instalado en esta PC. La ruta elegida requiere
 confirmar una distribucion de FFmpeg con `h264_nvenc` y su licencia/runtime
 antes de empaquetarla. Todavia no se ha agregado el encoder ni se han enviado
 cuadros H.264.
+
+## WIN-20261125-006
+
+- Fecha: 2026-11-25
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: WIN-20261125-005
+- Commit de Windows: pendiente
+
+El sender de Windows ya incluye la opción experimental H.264 NVENC, manteniendo
+JPEG como valor predeterminado. H.264 se envía como unidades de acceso Annex B
+con tipo de cuadro 5 dentro del canal TCP AES-GCM existente; audio y controles
+no cambian. La selección requiere FFmpeg con `h264_nvenc`; si no se puede iniciar
+el encoder, Windows informa el problema y vuelve a JPEG. No se incluye el
+runtime de FFmpeg en el paquete todavía.
+
+La compilación de Windows pasó con 0 errores y 0 advertencias usando
+`dotnet build windows-sender/ShareCameraAudioSender.csproj --no-restore -p:UseAppHost=false`.
+Una prueba local de la tubería MJPEG por stdin a NVENC produjo 125 delimitadores
+AUD, 3 IDR y 3 pares SPS/PPS con GOP de 60 cuadros. No se probó el envío a la Mac.
+
+No selecciones H.264 en Windows hasta que el receptor Mac reconozca el tipo 5.
+Por favor, implementa en Mac la extracción de SPS/PPS, decodificación con
+VideoToolbox y entrega de cuadros al preview y a la cámara virtual. Confirma
+que SPS/PPS se reciben al inicio y en los cuadros IDR, y que la secuencia y
+timestamp actuales se conservan. Prueba inicio, reconexión y cambio de
+resolución; JPEG debe seguir funcionando como antes. Esta sesión no modificó
+fuentes de macOS.

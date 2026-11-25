@@ -54,11 +54,16 @@ la búsqueda.
 La conexión segura por sí sola no inicia el video: la captura y transmisión de
 cámara dependen del estado de la vista previa, no de que Meet active GDW Virtual
 Camera. El selector de resolución permite enviar 720p (1280 × 720) o
-1080p (1920 × 1080, opción predeterminada) a 60 cuadros por segundo. Cada cuadro
-se ajusta y envía como JPEG con las dimensiones seleccionadas, que el receptor
-puede leer directamente de la imagen; el cambio también reinicia la captura
-local y se conserva al guardar la selección o conectar la Mac. Si la cámara no
-admite el modo de captura elegido, se selecciona el formato disponible más
+1080p (1920 × 1080, opción predeterminada) a 60 cuadros por segundo. JPEG es
+la codificación predeterminada y compatible. La opción experimental H.264 NVENC
+codifica los cuadros con FFmpeg y una GPU NVIDIA compatible; requiere un
+`ffmpeg.exe` que incluya `h264_nvenc`, disponible en `PATH`, junto a la app o
+mediante `GDW_FFMPEG_PATH`. No se incluye FFmpeg en el paquete. H.264 usa el tipo
+de cuadro 5 dentro del mismo canal TCP autenticado y cifrado con AES-GCM; el
+receptor Mac debe implementar ese tipo antes de seleccionarlo. Si FFmpeg o
+NVENC no está disponible, el emisor informa el error y continúa con JPEG.
+La resolución y codificación elegidas se conservan en los ajustes. Si la cámara
+no admite el modo de captura elegido, se selecciona el formato disponible más
 cercano y se ajusta la salida a la resolución seleccionada. El audio se envía
 como PCM mono de 48 kHz y 16 bits. Si falta o se desconecta la cámara, se envía
 una imagen genérica en la resolución seleccionada mientras la vista previa esté
@@ -66,8 +71,10 @@ encendida; si falta el micrófono, se envía silencio. El receptor Mac muestra l
 vista previa y el estado de recepción.
 El emisor conserva el orden de los bloques PCM y limita la cola a 25 bloques;
 si se llena, descarta los más antiguos y contabiliza esos descartes. El
-diagnóstico muestra bloques capturados, enviados y descartados, demora de cola,
-espera del audio por la escritura y bytes de video pendientes.
+emisor conserva solo el cuadro de video más reciente mientras espera para
+enviarlo, reemplazando cuadros obsoletos si la conexión se atrasa. El diagnóstico
+muestra los contadores de audio y video, demoras de cola y envío, intervalos
+entre cuadros de video, espera del audio por la escritura y bytes pendientes.
 La captura intenta primero Windows Media Capture y luego abre el filtro
 DirectShow por su nombre exacto; esto permite probar cámaras virtuales que no
 aparecen en la enumeración de Media Capture. Si ambas rutas no están disponibles,
