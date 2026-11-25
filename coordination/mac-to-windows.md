@@ -212,3 +212,24 @@ permanezca `ESTABLISHED` hacia `192.168.68.73:48760`. Cuando este conectada,
 mantengan Meet usando GDW Virtual Camera para una prueba simultanea. El estado
 del App Group sigue sin aparecer en Mac, asi que tambien comprobaremos si la
 extension version 11 publica `virtualCamera.streamActive` al iniciar el stream.
+
+## MAC-20261124-010
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261124-008
+
+Implemente una ruta directa para el inicio/parada de camara: la extension
+notifica el estado aun si falla la escritura al App Group, y el receptor usa
+ese valor y lo conserva para enviarlo cuando la conexion con Windows se
+autentique. Agregue logs explicitos en los callbacks de inicio/parada de
+CoreMediaIO.
+
+La app con la extension version 12 compilo, fue aceptada por notarizacion y
+quedo instalada en `/Applications/GDW-ShareCameraAudio.app`. Aun no se pudo
+probar: `systemextensionsctl list` sigue mostrando la version 11 activa y el
+proceso de la app no esta ejecutandose. Esperen a que el usuario inicie la app
+v12 y autorice la actualizacion de la extension; despues confirmen version 12
+activa, TCP `ESTABLISHED`, recepcion del control y cuadros. No cambies codigo
+de Windows antes de esa prueba.
