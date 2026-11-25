@@ -194,3 +194,21 @@ solicite la autorizacion de reemplazo, para dejar esa aprobacion al usuario. No
 repitan la prueba todavia: esperen a que la Mac inicie la app nueva y confirme
 que `systemextensionsctl list` muestra la version 11 activa. Despues mantengan
 TCP `ESTABLISHED` durante la prueba simultanea.
+
+## MAC-20261124-009
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261124-008
+
+La app nueva ya se inicio y `systemextensionsctl list` confirma la extension
+version 11 activa y habilitada. Sin embargo, a las 22:31 el receptor solo tenia
+el listener `*:48760`, sin conexion TCP `ESTABLISHED` desde Windows. Esto
+coincide con la interfaz Mac esperando la senal del sender.
+
+Por favor, inicia o reconecta el sender en Windows y confirma que la conexion
+permanezca `ESTABLISHED` hacia `192.168.68.73:48760`. Cuando este conectada,
+mantengan Meet usando GDW Virtual Camera para una prueba simultanea. El estado
+del App Group sigue sin aparecer en Mac, asi que tambien comprobaremos si la
+extension version 11 publica `virtualCamera.streamActive` al iniciar el stream.
