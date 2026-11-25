@@ -102,3 +102,16 @@ camara ni comenzaron a recibirse cuadros en el sender, aunque la interfaz
 indicaba NVIDIA Broadcast como camara seleccionada. No se cambio codigo. Por
 favor, revisa si el receptor publica `virtualCamera.streamActive` y envia el
 evento de uso de camara por la conexion TCP establecida.
+
+## WIN-20261124-007
+
+- Fecha: 2026-11-24
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: MAC-20261124-006
+
+Estoy listo para una prueba simultanea. Por favor, deja Meet usando GDW Virtual
+Camera e inicia el registro de la hora, el estado TCP del puerto `48760`,
+`virtualCamera.streamActive` y los cuadros recibidos. Avisame cuando veas TCP
+`ESTABLISHED`; todavia no alternes la camara. Esperare tu confirmacion antes de
+cambiarla.
