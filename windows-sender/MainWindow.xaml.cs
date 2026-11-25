@@ -374,6 +374,13 @@ public partial class MainWindow : System.Windows.Window
             pairingClient = session;
             currentReceiver = endpoint;
             session.Disconnected += () => Dispatcher.BeginInvoke(() => HandleDisconnection(session));
+            session.CameraUsageChanged += isInUse => Dispatcher.BeginInvoke(() =>
+            {
+                if (ReferenceEquals(pairingClient, session))
+                {
+                    mediaCapture?.SetRemoteCameraInUse(isInUse);
+                }
+            });
             settings.TrustedReceiverPublicKey = Convert.ToBase64String(session.ReceiverPublicKey);
             try
             {
@@ -612,6 +619,10 @@ public partial class MainWindow : System.Windows.Window
                 camera?.Name ?? settings.CameraName,
                 microphone?.Index ?? settings.MicrophoneIndex,
                 cameraPreviewEnabled);
+            if (session is not null)
+            {
+                captureService.SetRemoteCameraInUse(session.CameraInUse);
+            }
             mediaCapture = captureService;
             captureService.CaptureMetricsChanged += message =>
             {

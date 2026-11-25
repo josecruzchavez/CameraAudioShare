@@ -153,6 +153,14 @@ private struct ReceiverView: View {
             .font(.caption2)
             .foregroundStyle(.secondary)
 
+            HStack(spacing: 8) {
+                Text("Nivel de audio")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                ProgressView(value: receiver.receivedAudioLevel)
+                    .tint(receiver.receivedAudioLevel > 0.02 ? .green : .secondary)
+            }
+
             Menu {
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle("Reflejar horizontalmente", isOn: $mirrorHorizontally)
@@ -168,6 +176,8 @@ private struct ReceiverView: View {
                 Button(cameraExtension.status) {}
                     .disabled(true)
                 Button(receiver.cameraShareStatus) {}
+                    .disabled(true)
+                Button(receiver.microphoneShareStatus) {}
                     .disabled(true)
                 Divider()
                 Button {

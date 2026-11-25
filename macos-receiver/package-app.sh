@@ -3,6 +3,10 @@ set -eu
 
 swift build -c release
 BIN_DIR="$(swift build -c release --show-bin-path)"
+VIRTUAL_MICROPHONE_BUILD="build/VirtualMicrophone"
+cmake -S VirtualMicrophone -B "$VIRTUAL_MICROPHONE_BUILD" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$VIRTUAL_MICROPHONE_BUILD" --config Release
+VIRTUAL_MICROPHONE_PATH="$VIRTUAL_MICROPHONE_BUILD/GDWVirtualMicrophone.driver"
 APP_DIR="build/GDW-ShareCameraAudio.app"
 CAMERA_PROJECT="ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtensions.xcodeproj"
 CAMERA_DERIVED_DATA="build/CameraExtensionDerivedData"
@@ -106,10 +110,14 @@ mkdir -p \
 cp "$BIN_DIR/ShareCameraAudioReceiver" "$APP_DIR/Contents/MacOS/GDW-ShareCameraAudio"
 cp Resources/Info.plist "$APP_DIR/Contents/Info.plist"
 cp -R "$CAMERA_EXTENSION_DIR/." "$APP_DIR/Contents/Library/SystemExtensions/"
+ditto "$VIRTUAL_MICROPHONE_PATH" "$APP_DIR/Contents/Resources/GDWVirtualMicrophone.driver"
+cp VirtualMicrophone/THIRD_PARTY_NOTICES.txt "$APP_DIR/Contents/Resources/"
 chmod 755 "$APP_DIR/Contents/MacOS/GDW-ShareCameraAudio"
 
 if [ -n "$SIGNING_TEAM" ]; then
     CAMERA_EXTENSION_PATH="$APP_DIR/Contents/Library/SystemExtensions/$CAMERA_EXTENSION_ID.systemextension"
+    codesign --force --timestamp --options runtime --sign "$SIGNING_IDENTITY" \
+        "$APP_DIR/Contents/Resources/GDWVirtualMicrophone.driver"
     HOST_SIGNING_ENTITLEMENTS="build/HostEntitlements.plist"
     sed "s|\$(TeamIdentifierPrefix)|${SIGNING_TEAM}.|g" \
         "$HOST_ENTITLEMENTS" > "$HOST_SIGNING_ENTITLEMENTS"
@@ -136,6 +144,7 @@ if [ -n "$SIGNING_TEAM" ]; then
     fi
     codesign --verify --deep --strict "$APP_DIR"
 else
+    codesign --force --deep --sign - "$APP_DIR/Contents/Resources/GDWVirtualMicrophone.driver"
     codesign --force --deep --sign - "$APP_DIR"
 fi
 

@@ -35,9 +35,16 @@ enum ReceiverConnectionState {
 }
 
 final class ReceiverModel: ObservableObject, @unchecked Sendable {
+    private static let cameraUsageAppGroup = "J7VGT92T67.com.gdw.sharecameraaudio"
+    private static let cameraUsageDefaultsKey = "virtualCamera.streamActive"
+    private static let cameraUsageNotification = Notification.Name(
+        "com.gdw.sharecameraaudio.camera-stream-usage-changed"
+    )
+
     @Published private(set) var status = "Iniciando receptor..."
     @Published private(set) var connectionState = ReceiverConnectionState.waiting
     @Published private(set) var cameraShareStatus = "Cámara virtual sin activar."
+    @Published private(set) var microphoneShareStatus = "Micrófono virtual en espera."
     @Published private(set) var pendingApproval: PeerApproval?
     @Published private(set) var previewImage: NSImage?
     @Published private(set) var receivedVideoFrames = 0
@@ -45,6 +52,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     @Published private(set) var receivedVideoHeight = 0
     @Published private(set) var receivedVideoFramesPerSecond = 0.0
     @Published private(set) var receivedAudioPackets = 0
+    @Published private(set) var receivedAudioLevel = 0.0
 
     private let maximumMediaFrameLength = 8 * 1024 * 1024
     private let mediaHeaderLength = 17
@@ -53,6 +61,10 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "com.gdw.sharecameraaudio.receiver")
     private let cameraSinkPublisher = CameraSinkPublisher()
+    private let cameraUsageDefaults = UserDefaults(
+        suiteName: ReceiverModel.cameraUsageAppGroup
+    )
+    private var microphonePublisher: VirtualMicrophonePublisher?
     private let deviceName = Host.current().localizedName ?? "Mac"
     private var identityStore: ReceiverIdentityStore?
     private var listener: NWListener?
@@ -67,8 +79,29 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private var hasReceivedVideoFrame = false
     private var hasReceivedAudioFrame = false
     private var recentVideoFrameTimestamps: [TimeInterval] = []
+    private var cameraUsageObserver: NSObjectProtocol?
+    private var lastSentCameraUsageState: Bool?
+    private var cameraControlSequence: UInt64 = 0
 
     init() {
+        cameraUsageObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Self.cameraUsageNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async {
+                self.sendCameraUsageStateIfNeeded()
+            }
+        }
+        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.pollCameraUsage()
+        }
+        do {
+            microphonePublisher = try VirtualMicrophonePublisher()
+        } catch {
+            microphoneShareStatus = error.localizedDescription
+        }
         do {
             identityStore = try ReceiverIdentityStore()
             startListener()
@@ -77,6 +110,12 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
                 "No se pudo preparar la identidad segura del receptor: \(error.localizedDescription)",
                 state: .error
             )
+        }
+    }
+
+    deinit {
+        if let cameraUsageObserver {
+            DistributedNotificationCenter.default().removeObserver(cameraUsageObserver)
         }
     }
 
@@ -387,6 +426,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
                         }
                         self.sessionKey = sessionKey
                         self.hasAuthenticatedConnection = true
+                        self.sendCameraUsageStateIfNeeded(force: true)
                         self.publish(
                             "Conexión segura. Esperando la transmisión de audio y video.",
                             state: .connected
@@ -581,6 +621,14 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             guard !payload.isEmpty, payload.count <= 96_000, payload.count.isMultiple(of: 2) else {
                 throw ReceiverError.invalidAudioFrame
             }
+            if let microphonePublisher {
+                do {
+                    try microphonePublisher.submit(payload)
+                    publishMicrophoneShareStatus("Audio enviado a GDW Virtual Microphone.")
+                } catch {
+                    publishMicrophoneShareStatus("No se pudo enviar audio al micrófono virtual: \(error.localizedDescription)")
+                }
+            }
             if !hasReceivedAudioFrame {
                 hasReceivedAudioFrame = true
                 publish(hasReceivedVideoFrame
@@ -589,6 +637,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             }
             DispatchQueue.main.async {
                 self.receivedAudioPackets += 1
+                self.receivedAudioLevel = Self.audioRMSLevel(from: payload)
             }
         default:
             throw ReceiverError.invalidMediaFrame
@@ -609,6 +658,73 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         }
     }
 
+    private func pollCameraUsage() {
+        _ = cameraUsageDefaults?.synchronize()
+        sendCameraUsageStateIfNeeded()
+        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.pollCameraUsage()
+        }
+    }
+
+    private func sendCameraUsageStateIfNeeded(force: Bool = false) {
+        guard let connection = activeConnection,
+              hasAuthenticatedConnection,
+              let cameraUsageDefaults else {
+            return
+        }
+        let isActive = cameraUsageDefaults.bool(forKey: Self.cameraUsageDefaultsKey)
+        guard force || lastSentCameraUsageState != isActive else { return }
+        guard let sessionKey, cameraControlSequence < UInt64.max else {
+            close(connection, status: "No se pudo preparar el estado de la cámara virtual.")
+            return
+        }
+
+        cameraControlSequence += 1
+        let sequence = cameraControlSequence
+        var header = Data([3])
+        Self.appendBigEndian(sequence, to: &header)
+        Self.appendBigEndian(UInt64(0), to: &header)
+        var nonce = Data("MAC1".utf8)
+        Self.appendBigEndian(sequence, to: &nonce)
+
+        do {
+            let sealedBox = try AES.GCM.seal(
+                Data([isActive ? 1 : 0]),
+                using: sessionKey,
+                nonce: AES.GCM.Nonce(data: nonce),
+                authenticating: header
+            )
+            var body = header
+            body.append(sealedBox.ciphertext)
+            body.append(sealedBox.tag)
+            var packet = Data()
+            Self.appendBigEndian(UInt32(body.count), to: &packet)
+            packet.append(body)
+            lastSentCameraUsageState = isActive
+            connection.send(content: packet, completion: .contentProcessed { [weak self, weak connection] error in
+                guard let self, let connection, let error else { return }
+                self.queue.async {
+                    self.close(
+                        connection,
+                        status: "No se pudo informar a Windows del uso de la cámara: \(error.localizedDescription)"
+                    )
+                }
+            })
+        } catch {
+            close(connection, status: "No se pudo cifrar el estado de la cámara: \(error.localizedDescription)")
+        }
+    }
+
+    private static func appendBigEndian<Value: FixedWidthInteger>(
+        _ value: Value,
+        to data: inout Data
+    ) {
+        var bigEndianValue = value.bigEndian
+        withUnsafeBytes(of: &bigEndianValue) {
+            data.append(contentsOf: $0)
+        }
+    }
+
     private func close(
         _ connection: NWConnection,
         status: String,
@@ -621,6 +737,8 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         hasAuthenticatedConnection = false
         sessionKey = nil
         lastMediaSequence = 0
+        cameraControlSequence = 0
+        lastSentCameraUsageState = nil
         lastMediaFrameAt = nil
         hasMediaSignal = false
         hasReceivedVideoFrame = false
@@ -638,6 +756,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             self.receivedVideoHeight = 0
             self.receivedVideoFramesPerSecond = 0
             self.receivedAudioPackets = 0
+            self.receivedAudioLevel = 0
         }
         cameraSinkPublisher.stop()
         publishCameraShareStatus("Sin señal para la cámara virtual.")
@@ -650,6 +769,26 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         DispatchQueue.main.async {
             self.cameraShareStatus = value
         }
+    }
+
+    private func publishMicrophoneShareStatus(_ value: String) {
+        DispatchQueue.main.async {
+            self.microphoneShareStatus = value
+        }
+    }
+
+    private static func audioRMSLevel(from pcm: Data) -> Double {
+        let bytes = pcm.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }
+        let sampleCount = bytes.count / 2
+        guard sampleCount > 0 else { return 0 }
+
+        var sumOfSquares = 0.0
+        for index in 0..<sampleCount {
+            let raw = UInt16(bytes[index * 2]) | (UInt16(bytes[index * 2 + 1]) << 8)
+            let sample = Double(Int16(bitPattern: raw)) / 32768
+            sumOfSquares += sample * sample
+        }
+        return min(sqrt(sumOfSquares / Double(sampleCount)), 1)
     }
 
     private func monitorMediaSignal(on connection: NWConnection) {

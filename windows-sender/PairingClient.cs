@@ -11,6 +11,7 @@ namespace ShareCameraAudioSender;
 internal sealed class PairingClient : IDisposable
 {
     private const int MaximumHandshakeLineLength = 4096;
+    private const int CameraControlBodyLength = 34;
     private static readonly byte[] ServerHelloLabel = Encoding.UTF8.GetBytes(
         "GDW-ShareCameraAudio server hello v2\n");
     private static readonly byte[] TranscriptLabel = Encoding.UTF8.GetBytes(
@@ -22,7 +23,9 @@ internal sealed class PairingClient : IDisposable
     private readonly CancellationTokenSource disconnectMonitoring = new();
     private readonly SemaphoreSlim streamWriteLock = new(1, 1);
     private int disconnectReported;
+    private int cameraInUse;
     private long nextSequence;
+    private ulong lastCameraControlSequence;
 
     private PairingClient(TcpClient client, byte[] sessionKey, byte[] receiverPublicKey)
     {
@@ -32,12 +35,15 @@ internal sealed class PairingClient : IDisposable
         ReceiverPublicKey = receiverPublicKey;
         ReceiverFingerprint = Convert.ToHexString(SHA256.HashData(receiverPublicKey)[..8]);
         _ = MonitorDisconnectAsync();
+        _ = ReceiveCameraUsageAsync();
     }
 
     public byte[] ReceiverPublicKey { get; }
     public string ReceiverFingerprint { get; }
     public event Action? Disconnected;
+    public event Action<bool>? CameraUsageChanged;
     public bool IsDisconnected => Volatile.Read(ref disconnectReported) != 0;
+    public bool CameraInUse => Volatile.Read(ref cameraInUse) != 0;
 
     public async Task SendMediaFrameAsync(
         byte mediaType,
@@ -387,6 +393,92 @@ internal sealed class PairingClient : IDisposable
         }
         catch (ObjectDisposedException)
         {
+        }
+    }
+
+    private async Task ReceiveCameraUsageAsync()
+    {
+        var lengthBuffer = new byte[sizeof(uint)];
+        try
+        {
+            while (!disconnectMonitoring.IsCancellationRequested)
+            {
+                await ReadExactlyAsync(lengthBuffer, disconnectMonitoring.Token);
+                var bodyLength = BinaryPrimitives.ReadUInt32BigEndian(lengthBuffer);
+                if (bodyLength != CameraControlBodyLength)
+                {
+                    throw new InvalidDataException("La Mac envió un control de cámara con tamaño no válido.");
+                }
+
+                var frame = new byte[CameraControlBodyLength];
+                await ReadExactlyAsync(frame, disconnectMonitoring.Token);
+                ProcessCameraUsageFrame(frame);
+            }
+        }
+        catch (OperationCanceledException) when (disconnectMonitoring.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (
+            exception is EndOfStreamException or IOException or SocketException
+                or CryptographicException or InvalidDataException or ObjectDisposedException)
+        {
+            OnDisconnected();
+        }
+    }
+
+    private async Task ReadExactlyAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+    {
+        var offset = 0;
+        while (offset < buffer.Length)
+        {
+            var bytesRead = await stream.ReadAsync(buffer[offset..], cancellationToken);
+            if (bytesRead == 0)
+            {
+                throw new EndOfStreamException("La Mac cerró la conexión de control.");
+            }
+            offset += bytesRead;
+        }
+    }
+
+    private void ProcessCameraUsageFrame(byte[] frame)
+    {
+        if (frame.Length != CameraControlBodyLength || frame[0] != 3 ||
+            lastCameraControlSequence == ulong.MaxValue)
+        {
+            throw new InvalidDataException("La Mac envió un control de cámara no válido.");
+        }
+
+        var sequence = BinaryPrimitives.ReadUInt64BigEndian(frame.AsSpan(1, sizeof(ulong)));
+        if (sequence != lastCameraControlSequence + 1)
+        {
+            throw new InvalidDataException("La secuencia del control de cámara no es válida.");
+        }
+
+        Span<byte> nonce = stackalloc byte[12];
+        "MAC1"u8.CopyTo(nonce);
+        BinaryPrimitives.WriteUInt64BigEndian(nonce[4..], sequence);
+        Span<byte> plaintext = stackalloc byte[1];
+        using (var aes = new AesGcm(sessionKey, 16))
+        {
+            aes.Decrypt(
+                nonce,
+                frame.AsSpan(17, 1),
+                frame.AsSpan(18, 16),
+                plaintext,
+                frame.AsSpan(0, 17));
+        }
+
+        if (plaintext[0] > 1)
+        {
+            throw new InvalidDataException("El estado de cámara recibido no es válido.");
+        }
+
+        lastCameraControlSequence = sequence;
+        var isCameraInUse = plaintext[0] == 1;
+        if (Interlocked.Exchange(ref cameraInUse, isCameraInUse ? 1 : 0) !=
+            (isCameraInUse ? 1 : 0))
+        {
+            CameraUsageChanged?.Invoke(isCameraInUse);
         }
     }
 

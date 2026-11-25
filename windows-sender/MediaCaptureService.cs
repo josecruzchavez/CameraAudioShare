@@ -50,6 +50,7 @@ internal sealed class MediaCaptureService : IDisposable
     private int captureMetricsFrameCount;
     private int cameraProfileIndex;
     private int previewEnabled;
+    private int remoteCameraInUse;
     private string? windowsCaptureError;
     private string? directShowCaptureError;
 
@@ -93,6 +94,30 @@ internal sealed class MediaCaptureService : IDisposable
         {
             SetVideoStatus(enabled ? "Iniciando vista previa local." : "Vista previa local apagada.");
         }
+        else if (Volatile.Read(ref remoteCameraInUse) == 0)
+        {
+            SetVideoStatus(enabled
+                ? "Vista previa local activa; la cámara física permanece encendida."
+                : "Vista previa local apagada.");
+        }
+    }
+
+    public void SetRemoteCameraInUse(bool isInUse)
+    {
+        if (session is null)
+        {
+            return;
+        }
+
+        var previous = Interlocked.Exchange(ref remoteCameraInUse, isInUse ? 1 : 0);
+        if (previous != (isInUse ? 1 : 0))
+        {
+            SetVideoStatus(isInUse
+                ? "La Mac está usando la cámara virtual; iniciando la cámara física."
+                : Volatile.Read(ref previewEnabled) != 0
+                    ? "La Mac apagó la cámara; la vista previa local mantiene activa la cámara física."
+                    : "La Mac dejó de usar la cámara virtual; liberando la cámara física.");
+        }
     }
 
     public void Dispose()
@@ -107,7 +132,7 @@ internal sealed class MediaCaptureService : IDisposable
         var directShowCaptureAttempted = false;
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (session is null && Volatile.Read(ref previewEnabled) == 0)
+            if (!ShouldCaptureVideo)
             {
                 await Task.Delay(100, cancellationToken);
                 continue;
@@ -120,13 +145,9 @@ internal sealed class MediaCaptureService : IDisposable
                 {
                     SetVideoStatus($"Iniciando captura nativa de Windows para «{cameraName}»...");
                     await CaptureVideoWithWindowsMediaCaptureAsync(cameraName, cancellationToken);
-                    if (session is null && Volatile.Read(ref previewEnabled) == 0)
-                    {
-                        windowsCaptureAttempted = false;
-                        directShowCaptureAttempted = false;
-                        continue;
-                    }
-                    return;
+                    windowsCaptureAttempted = false;
+                    directShowCaptureAttempted = false;
+                    continue;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -152,13 +173,9 @@ internal sealed class MediaCaptureService : IDisposable
                 {
                     SetVideoStatus($"Iniciando DirectShow por nombre para «{cameraName}»...");
                     await CaptureVideoWithDirectShowAsync(cameraName, cancellationToken);
-                    if (session is null && Volatile.Read(ref previewEnabled) == 0)
-                    {
-                        windowsCaptureAttempted = false;
-                        directShowCaptureAttempted = false;
-                        continue;
-                    }
-                    return;
+                    windowsCaptureAttempted = false;
+                    directShowCaptureAttempted = false;
+                    continue;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -235,9 +252,9 @@ internal sealed class MediaCaptureService : IDisposable
                     using var frame = new Mat();
                     using var resized = new Mat();
                     var consecutiveBlackFrames = 0;
-                    while (!cancellationToken.IsCancellationRequested)
+                    while (!cancellationToken.IsCancellationRequested && ShouldCaptureVideo)
                     {
-                        if (session is null && Volatile.Read(ref previewEnabled) == 0)
+                        if (!ShouldCaptureVideo)
                         {
                             previewStopped = true;
                             break;
@@ -343,6 +360,13 @@ internal sealed class MediaCaptureService : IDisposable
                 directShowCaptureAttempted = false;
             }
 
+            if (!ShouldCaptureVideo)
+            {
+                windowsCaptureAttempted = false;
+                directShowCaptureAttempted = false;
+                continue;
+            }
+
             if (!cancellationToken.IsCancellationRequested && !previewStopped)
             {
                 await Task.Delay(
@@ -371,7 +395,7 @@ internal sealed class MediaCaptureService : IDisposable
         SetVideoStatus($"Capturando «{selectedCameraName}» mediante Windows Media Capture.");
 
         while (!cancellationToken.IsCancellationRequested &&
-               (session is not null || Volatile.Read(ref previewEnabled) != 0))
+               ShouldCaptureVideo)
         {
             using var frameTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             frameTimeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -408,7 +432,7 @@ internal sealed class MediaCaptureService : IDisposable
         SetVideoStatus($"Capturando «{selectedCameraName}» mediante DirectShow por nombre.");
 
         while (!cancellationToken.IsCancellationRequested &&
-               (session is not null || Volatile.Read(ref previewEnabled) != 0))
+               ShouldCaptureVideo)
         {
             using var frameTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             frameTimeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -436,6 +460,12 @@ internal sealed class MediaCaptureService : IDisposable
     }
 
     private sealed record CameraCaptureProfile(VideoCaptureAPIs Backend, string Name, int? FourCC);
+
+    private bool ShouldCaptureVideo =>
+        session is null
+            ? Volatile.Read(ref previewEnabled) != 0
+            : Volatile.Read(ref remoteCameraInUse) != 0 ||
+              Volatile.Read(ref previewEnabled) != 0;
 
     private async Task SendFallbackFramesAsync(byte[] fallbackFrame, CancellationToken cancellationToken)
     {
