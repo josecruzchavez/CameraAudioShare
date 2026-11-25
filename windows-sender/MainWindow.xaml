@@ -224,7 +224,7 @@
                                           Grid.Column="1" Width="190" Height="36"
                                           Style="{StaticResource DeviceSelectorStyle}"
                                           SelectionChanged="CaptureDevice_SelectionChanged"
-                                          ToolTip="H.264 requiere FFmpeg con h264_nvenc y un receptor Mac actualizado; JPEG es el modo compatible" />
+                                          ToolTip="H.264 y AV1 requieren FFmpeg con NVENC; el receptor Mac debe admitir el tipo de cuadro seleccionado" />
                             </Grid>
 
                             <Border Grid.Row="5" Margin="0,18,0,0" CornerRadius="11"

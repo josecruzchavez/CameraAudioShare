@@ -21,6 +21,7 @@ internal sealed class MediaCaptureService : IDisposable
     private const byte VideoFrameType = 1;
     private const byte AudioFrameType = 2;
     private const byte H264VideoFrameType = 5;
+    private const byte Av1VideoFrameType = 6;
     private const int AudioSampleRate = 48_000;
     private const int AudioChannels = 1;
     private const int AudioBitsPerSample = 16;
@@ -97,9 +98,12 @@ internal sealed class MediaCaptureService : IDisposable
         this.videoEncoding = videoEncoding;
         ownerContext = SynchronizationContext.Current;
         this.previewEnabled = previewEnabled ? 1 : 0;
-        currentVideoEncodingStatus = videoEncoding == VideoEncoding.H264Nvenc
-            ? "H.264 NVENC"
-            : "JPEG";
+        currentVideoEncodingStatus = videoEncoding switch
+        {
+            VideoEncoding.H264Nvenc => "H.264 NVENC",
+            VideoEncoding.Av1Nvenc => "AV1 NVENC",
+            _ => "JPEG"
+        };
         outgoingVideoFrames = Channel.CreateBounded<CapturedVideoFrame>(
             new BoundedChannelOptions(1)
             {
@@ -907,11 +911,11 @@ internal sealed class MediaCaptureService : IDisposable
     {
         try
         {
-            if (videoEncoding == VideoEncoding.H264Nvenc)
+            if (videoEncoding is VideoEncoding.H264Nvenc or VideoEncoding.Av1Nvenc)
             {
                 try
                 {
-                    await SendH264VideoFramesAsync(cancellationToken);
+                    await SendNvencVideoFramesAsync(videoEncoding, cancellationToken);
                 }
                 catch (Exception exception) when (
                     exception is IOException or InvalidDataException or
@@ -923,8 +927,11 @@ internal sealed class MediaCaptureService : IDisposable
                     }
 
                     currentVideoEncodingStatus = "JPEG (fallback)";
+                    var codecName = videoEncoding == VideoEncoding.H264Nvenc
+                        ? "H.264 NVENC"
+                        : "AV1 NVENC";
                     SetVideoStatus(
-                        $"No se pudo usar H.264 NVENC; se continúa con JPEG. {exception.Message}");
+                        $"No se pudo usar {codecName}; se continúa con JPEG. {exception.Message}");
                     await SendJpegVideoFramesAsync(cancellationToken);
                 }
             }
@@ -959,9 +966,15 @@ internal sealed class MediaCaptureService : IDisposable
         }
     }
 
-    private async Task SendH264VideoFramesAsync(CancellationToken cancellationToken)
+    private async Task SendNvencVideoFramesAsync(
+        VideoEncoding encoding,
+        CancellationToken cancellationToken)
     {
-        using var encoder = new FfmpegH264Encoder(
+        var frameType = encoding == VideoEncoding.H264Nvenc
+            ? H264VideoFrameType
+            : Av1VideoFrameType;
+        using var encoder = new FfmpegNvencEncoder(
+            encoding,
             videoFrameWidth,
             videoFrameHeight,
             VideoFrameRate);
@@ -969,7 +982,7 @@ internal sealed class MediaCaptureService : IDisposable
             outgoingVideoFrames.Reader,
             frame => Interlocked.Add(ref queuedVideoBytes, -frame.Payload.Length),
             async (frame, token) => await SendEncodedVideoFrameAsync(
-                H264VideoFrameType,
+                frameType,
                 frame.Payload,
                 frame.TimestampMicroseconds,
                 frame.CapturedTimestamp,

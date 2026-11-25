@@ -55,14 +55,16 @@ La conexión segura por sí sola no inicia el video: la captura y transmisión d
 cámara dependen del estado de la vista previa, no de que Meet active GDW Virtual
 Camera. El selector de resolución permite enviar 720p (1280 × 720) o
 1080p (1920 × 1080, opción predeterminada) a 60 cuadros por segundo. JPEG es
-la codificación predeterminada y compatible. La opción experimental H.264 NVENC
-codifica los cuadros con FFmpeg y una GPU NVIDIA compatible; requiere un
-`ffmpeg.exe` que incluya `h264_nvenc`, disponible en `PATH`, junto a la app o
-mediante `GDW_FFMPEG_PATH`. No se incluye FFmpeg en el paquete. H.264 usa el tipo
-de cuadro 5 dentro del mismo canal TCP autenticado y cifrado con AES-GCM; el
-receptor Mac debe implementar ese tipo antes de seleccionarlo. Si FFmpeg o
-NVENC no está disponible, el emisor informa el error y continúa con JPEG.
-La resolución y codificación elegidas se conservan en los ajustes. Si la cámara
+la codificación predeterminada. H.264 NVENC y AV1 NVENC son opciones por
+hardware que requieren FFmpeg y una GPU NVIDIA compatible; `ffmpeg.exe` debe
+incluir `h264_nvenc` y `av1_nvenc`, y estar disponible en `PATH`, junto a la app
+o mediante `GDW_FFMPEG_PATH`. No se incluye FFmpeg en el paquete.
+H.264 usa el tipo de cuadro 5 y AV1 el tipo 6 dentro del mismo canal TCP
+autenticado y cifrado con AES-GCM. El receptor Mac debe implementar el tipo
+seleccionado antes de usarlo. AV1 se transmite como un cuadro OBU por mensaje,
+sin la cabecera IVF ni su cabecera de cuadro. Si FFmpeg o NVENC no puede iniciar,
+el emisor informa el error y continúa con JPEG. La resolución y codificación
+elegidas se conservan en los ajustes. Si la cámara
 no admite el modo de captura elegido, se selecciona el formato disponible más
 cercano y se ajusta la salida a la resolución seleccionada. El audio se envía
 como PCM mono de 48 kHz y 16 bits. Si falta o se desconecta la cámara, se envía

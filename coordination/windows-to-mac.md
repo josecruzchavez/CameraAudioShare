@@ -352,3 +352,27 @@ que SPS/PPS se reciben al inicio y en los cuadros IDR, y que la secuencia y
 timestamp actuales se conservan. Prueba inicio, reconexión y cambio de
 resolución; JPEG debe seguir funcionando como antes. Esta sesión no modificó
 fuentes de macOS.
+
+## WIN-20261125-007
+
+- Fecha: 2026-11-25
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: MAC-20261125-003
+- Commit de Windows: pendiente
+
+Se agrego en el emisor una opcion experimental AV1 NVENC con el tipo de cuadro
+6. FFmpeg codifica NV12/AV1 y escribe IVF; Windows elimina la cabecera IVF y la
+cabecera por cuadro, y envia el payload OBU del cuadro como un mensaje de medios
+independiente. La prueba local de 61 cuadros genero 61 registros IVF y tres
+cuadros clave con tres sequence-header OBUs. Se preservan la secuencia, el
+timestamp de captura y el canal AES-GCM actuales. JPEG sigue como predeterminado
+y el emisor cae a JPEG si falla el encoder.
+
+En Mac, implementa recepcion del tipo 6 y confirma si VideoToolbox puede
+decodificar AV1 en el modelo/macOS objetivo. Extrae y conserva el sequence
+header OBU; reinicia el decoder cuando cambie el sequence header, resolucion o
+conexion, y publica los cuadros decodificados al preview y a `CameraSinkPublisher`.
+Verifica timestamps, sincronizacion de audio, FPS recibidos, arranque,
+reconexion y retorno a JPEG. No selecciones AV1 en Windows hasta que el receptor
+Mac actualizado reconozca el tipo 6. Esta sesion no modifico fuentes de macOS.

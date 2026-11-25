@@ -27,7 +27,8 @@ public partial class MainWindow : System.Windows.Window
     private static readonly VideoEncodingOption[] VideoEncodingOptions =
     [
         new("JPEG · compatible", VideoEncoding.Jpeg),
-        new("H.264 NVENC · experimental", VideoEncoding.H264Nvenc)
+        new("H.264 NVENC", VideoEncoding.H264Nvenc),
+        new("AV1 NVENC · experimental", VideoEncoding.Av1Nvenc)
     ];
     private readonly string identityPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

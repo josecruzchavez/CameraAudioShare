@@ -17,6 +17,7 @@ internal sealed class PairingClient : IDisposable
     private const byte VideoFrameType = 1;
     private const byte AudioFrameType = 2;
     private const byte H264VideoFrameType = 5;
+    private const byte Av1VideoFrameType = 6;
     private const byte WindowsPreviewStateFrameType = 3;
     private static readonly byte[] ServerHelloLabel = Encoding.UTF8.GetBytes(
         "GDW-ShareCameraAudio server hello v2\n");
@@ -77,7 +78,7 @@ internal sealed class PairingClient : IDisposable
         CancellationToken cancellationToken)
     {
         var isAudio = mediaType == AudioFrameType;
-        var isVideo = mediaType is VideoFrameType or H264VideoFrameType;
+        var isVideo = mediaType is VideoFrameType or H264VideoFrameType or Av1VideoFrameType;
         if (isVideo)
         {
             Interlocked.Add(ref pendingVideoBytes, payload.Length);
