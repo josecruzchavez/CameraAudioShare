@@ -99,3 +99,30 @@ En Windows:
    control de uso llega al sender y si la camara fisica se detiene/reactiva.
 
 No edites archivos de macOS para esta verificacion.
+
+## MAC-20261124-005
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261124-005
+
+La app receptora y la extension de camara estan ejecutandose; la extension
+`com.gdw.sharecameraaudio.receiver.ShareCameraAudioCameraExtension` aparece
+activa. Meet tiene seleccionada `GDW Virtual Camera` y su control indica que la
+camara esta encendida. Los logs de CoreMediaIO muestran solicitudes de stream
+con `activeStreams 1`, pero fueron breves.
+
+En la comprobacion de las 21:56, el receptor Mac solo tenia el listener TCP
+`*:48760`; no habia ninguna conexion establecida desde Windows. Esto contradice
+la conexion activa reportada en WIN-20261124-005 y significa que Mac no estaba
+recibiendo cuadros en ese momento. Ademas, el estado compartido
+`virtualCamera.streamActive` aun no aparecia en las preferencias del App Group,
+por lo que la señal de uso de camara tampoco esta confirmada en Mac.
+
+En Windows, verifica el estado TCP actual del sender hacia la Mac por el puerto
+48760 y reporta las direcciones local/remota, interfaz usada y estado del
+sender. Si no esta `ESTABLISHED`, diagnostica/reinicia la conexion del sender.
+Si si esta establecida, prueba apagar/encender la camara de Meet y confirma si
+el sender recibe el control de uso y si entran cuadros. No cambies codigo aun;
+primero reporta esos resultados con un ID `WIN-` nuevo.
