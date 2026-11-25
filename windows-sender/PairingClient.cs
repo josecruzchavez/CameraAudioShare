@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -13,6 +14,7 @@ internal sealed class PairingClient : IDisposable
 {
     private const int MaximumHandshakeLineLength = 4096;
     private const int CameraControlBodyLength = 34;
+    private const byte WindowsPreviewStateFrameType = 3;
     private static readonly byte[] ServerHelloLabel = Encoding.UTF8.GetBytes(
         "GDW-ShareCameraAudio server hello v2\n");
     private static readonly byte[] TranscriptLabel = Encoding.UTF8.GetBytes(
@@ -23,6 +25,7 @@ internal sealed class PairingClient : IDisposable
     private readonly byte[] sessionKey;
     private readonly CancellationTokenSource disconnectMonitoring = new();
     private readonly SemaphoreSlim streamWriteLock = new(1, 1);
+    private readonly Stopwatch sessionClock = Stopwatch.StartNew();
     private int disconnectReported;
     private int remotePreviewEnabled;
     private long nextSequence;
@@ -100,6 +103,18 @@ internal sealed class PairingClient : IDisposable
         {
             streamWriteLock.Release();
         }
+    }
+
+    public Task SendWindowsPreviewStateAsync(bool enabled, CancellationToken cancellationToken)
+    {
+        var timestampMicroseconds = (long)(
+            sessionClock.ElapsedTicks * 1_000_000.0 / Stopwatch.Frequency);
+        var payload = new[] { enabled ? (byte)1 : (byte)0 };
+        return SendMediaFrameAsync(
+            WindowsPreviewStateFrameType,
+            timestampMicroseconds,
+            payload,
+            cancellationToken);
     }
 
     public static async Task<PairingClient> ConnectAsync(

@@ -27,6 +27,9 @@ virtual de NVIDIA Broadcast para probar y transmitir la señal ya procesada.
 La vista previa de la cámara y el medidor muestran la misma captura local que
 se envía cuando la Mac está conectada. El interruptor de vista previa de Mac
 también activa o apaga esta vista previa de Windows.
+Al cambiar el interruptor local de Windows, el estado se sincroniza con Mac.
+Los cambios recibidos desde Mac no se reenvían, y no se envía un estado inicial
+al conectar.
 Si la vista previa local está encendida y funciona, y el medidor reacciona al
 hablar, pero la Mac no recibe video o audio, la captura de Windows sí está
 generando señal y conviene

@@ -276,7 +276,7 @@ public partial class MainWindow : System.Windows.Window
         }
     }
 
-    private void CameraPreviewButton_Click(object sender, System.Windows.RoutedEventArgs e)
+    private async void CameraPreviewButton_Click(object sender, System.Windows.RoutedEventArgs e)
     {
         if (CameraSelector.SelectedItem is not CaptureDevice)
         {
@@ -286,6 +286,26 @@ public partial class MainWindow : System.Windows.Window
 
         cameraPreviewEnabled = !cameraPreviewEnabled;
         ApplyCameraPreviewState(cameraPreviewEnabled, restartCaptureIfMissing: true);
+
+        var session = pairingClient;
+        if (session is null || session.IsDisconnected)
+        {
+            return;
+        }
+
+        try
+        {
+            await session.SendWindowsPreviewStateAsync(cameraPreviewEnabled, CancellationToken.None);
+        }
+        catch (Exception exception) when (
+            exception is IOException or SocketException or CryptographicException or InvalidOperationException)
+        {
+            if (ReferenceEquals(pairingClient, session))
+            {
+                StatusText.Text =
+                    $"No se pudo sincronizar la vista previa con la Mac: {exception.Message}";
+            }
+        }
     }
 
     private void ApplyCameraPreviewState(bool enabled, bool restartCaptureIfMissing = false)
