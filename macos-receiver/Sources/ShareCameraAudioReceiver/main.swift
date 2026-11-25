@@ -8,7 +8,7 @@ struct ShareCameraAudioReceiverApp: App {
     @StateObject private var cameraExtension = CameraExtensionManager()
 
     var body: some Scene {
-        MenuBarExtra("GDW-ShareCameraAudio", systemImage: "video") {
+        MenuBarExtra("GDW-ShareCameraAudio", image: "GDWMenuBarIcon") {
             ReceiverView(
                 receiver: receiver,
                 cameraExtension: cameraExtension

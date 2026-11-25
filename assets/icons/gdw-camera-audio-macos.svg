@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 500 500" role="img" aria-labelledby="title description">
+  <title id="title">GDW camera and audio share</title>
+  <desc id="description">White camera on a rounded dark background.</desc>
+
+  <rect x="10" y="10" width="480" height="480" rx="104" fill="#111318"/>
+  <path d="M206 134v-8a20 20 0 0 1 20-20h48a20 20 0 0 1 20 20v8Z" fill="#ffffff"/>
+  <rect x="113" y="133" width="274" height="212" rx="43" fill="#ffffff"/>
+  <circle cx="250" cy="239" r="85" fill="#111318"/>
+  <circle cx="250" cy="239" r="65" fill="none" stroke="#ffffff" stroke-width="27"/>
+  <circle cx="250" cy="239" r="40" fill="#111318"/>
+  <circle cx="264" cy="220" r="13" fill="#ffffff"/>
+  <rect x="226" y="344" width="48" height="39" fill="#ffffff"/>
+  <rect x="181" y="364" width="138" height="30" rx="15" fill="#ffffff"/>
+</svg>

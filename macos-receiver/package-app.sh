@@ -8,6 +8,7 @@ cmake -S VirtualMicrophone -B "$VIRTUAL_MICROPHONE_BUILD" -DCMAKE_BUILD_TYPE=Rel
 cmake --build "$VIRTUAL_MICROPHONE_BUILD" --config Release
 VIRTUAL_MICROPHONE_PATH="$VIRTUAL_MICROPHONE_BUILD/GDWVirtualMicrophone.driver"
 APP_DIR="build/GDW-ShareCameraAudio.app"
+MENU_BAR_ASSETS="Resources/Assets.xcassets"
 CAMERA_PROJECT="ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtensions.xcodeproj"
 CAMERA_DERIVED_DATA="build/CameraExtensionDerivedData"
 CAMERA_SCHEME="ShareCameraAudioSystemExtensions"
@@ -109,9 +110,16 @@ mkdir -p \
     "$APP_DIR/Contents/Library/SystemExtensions"
 cp "$BIN_DIR/ShareCameraAudioReceiver" "$APP_DIR/Contents/MacOS/GDW-ShareCameraAudio"
 cp Resources/Info.plist "$APP_DIR/Contents/Info.plist"
+cp Resources/GDW-ShareCameraAudio.icns "$APP_DIR/Contents/Resources/"
 cp -R "$CAMERA_EXTENSION_DIR/." "$APP_DIR/Contents/Library/SystemExtensions/"
 ditto "$VIRTUAL_MICROPHONE_PATH" "$APP_DIR/Contents/Resources/GDWVirtualMicrophone.driver"
 cp VirtualMicrophone/THIRD_PARTY_NOTICES.txt "$APP_DIR/Contents/Resources/"
+xcrun actool \
+    --compile "$APP_DIR/Contents/Resources" \
+    --platform macosx \
+    --minimum-deployment-target 13.0 \
+    --target-device mac \
+    "$MENU_BAR_ASSETS"
 chmod 755 "$APP_DIR/Contents/MacOS/GDW-ShareCameraAudio"
 
 if [ -n "$SIGNING_TEAM" ]; then
