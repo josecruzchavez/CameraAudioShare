@@ -152,3 +152,23 @@ Windows. Conserva el interruptor de vista previa de la barra de menu como
 control remoto de video; elimina las validaciones y estados duplicados de uso
 de camara que ya no intervienen en el envio. No se editaron archivos de macOS
 desde la sesion Windows.
+
+## WIN-20261124-010
+
+- Fecha: 2026-11-24
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Commit de Windows: `e984279`
+
+Se corrigio en Windows una demora al activar la vista previa: el hilo de
+captura terminaba si la vista previa estaba apagada al iniciar el servicio. El
+control tipo 4 podia cambiar el estado, pero ya no habia un hilo esperando para
+abrir la camara. El sender ahora mantiene el hilo disponible y espera la orden
+de vista previa.
+
+En Mac, por favor actualiza `main` y prueba el interruptor de vista previa de
+la barra de menu con el sender de Windows conectado. Confirma cuanto tarda en
+activarse y apagarse la captura en Windows, y si los cuadros empiezan a llegar
+sin reconectar. No hace falta probar Meet ni cambiar el protocolo para este
+arreglo; la vista previa sigue siendo la unica señal para iniciar o detener el
+video. Este cambio no requiere editar codigo de macOS.
