@@ -487,13 +487,6 @@ public partial class MainWindow : System.Windows.Window
             pairingClient = session;
             currentReceiver = session.SelectedReceiver;
             session.Disconnected += () => Dispatcher.BeginInvoke(() => HandleDisconnection(session));
-            session.CameraUsageChanged += isInUse => Dispatcher.BeginInvoke(() =>
-            {
-                if (ReferenceEquals(pairingClient, session))
-                {
-                    mediaCapture?.SetRemoteCameraInUse(isInUse);
-                }
-            });
             session.CameraPreviewChanged += enabled => Dispatcher.BeginInvoke(() =>
             {
                 if (ReferenceEquals(pairingClient, session))
@@ -752,10 +745,6 @@ public partial class MainWindow : System.Windows.Window
                 microphone?.Index ?? settings.MicrophoneIndex,
                 settings.VideoResolution,
                 cameraPreviewEnabled);
-            if (session is not null)
-            {
-                captureService.SetRemoteCameraInUse(session.CameraInUse);
-            }
             mediaCapture = captureService;
             captureService.CaptureMetricsChanged += message =>
             {

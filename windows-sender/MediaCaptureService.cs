@@ -50,7 +50,6 @@ internal sealed class MediaCaptureService : IDisposable
     private int captureMetricsFrameCount;
     private int cameraProfileIndex;
     private int previewEnabled;
-    private int remoteCameraInUse;
     private string? windowsCaptureError;
     private string? directShowCaptureError;
 
@@ -94,34 +93,18 @@ internal sealed class MediaCaptureService : IDisposable
     public void SetCameraPreviewEnabled(bool enabled)
     {
         Interlocked.Exchange(ref previewEnabled, enabled ? 1 : 0);
-        if (session is null)
+        if (enabled)
         {
-            SetVideoStatus(enabled ? "Iniciando vista previa local." : "Vista previa local apagada.");
+            SetVideoStatus(session is null
+                ? "Iniciando vista previa local."
+                : "Vista previa activa; iniciando la cámara física.");
         }
-        else if (Volatile.Read(ref remoteCameraInUse) == 0)
+        else
         {
-            SetVideoStatus(enabled
-                ? "Vista previa local activa; la cámara física permanece encendida."
-                : "Vista previa local apagada.");
-        }
-    }
-
-    public void SetRemoteCameraInUse(bool isInUse)
-    {
-        if (session is null)
-        {
-            return;
+            SetVideoStatus("Vista previa apagada.");
         }
 
-        var previous = Interlocked.Exchange(ref remoteCameraInUse, isInUse ? 1 : 0);
-        if (previous != (isInUse ? 1 : 0))
-        {
-            SetVideoStatus(isInUse
-                ? "La Mac está usando la cámara virtual; iniciando la cámara física."
-                : Volatile.Read(ref previewEnabled) != 0
-                    ? "La Mac apagó la cámara; la vista previa local mantiene activa la cámara física."
-                    : "La Mac dejó de usar la cámara virtual; liberando la cámara física.");
-        }
+        CaptureMetricsChanged?.Invoke(enabled ? "Esperando cuadros..." : "Vista previa apagada.");
     }
 
     public void Dispose()
@@ -134,7 +117,7 @@ internal sealed class MediaCaptureService : IDisposable
     {
         var windowsCaptureAttempted = false;
         var directShowCaptureAttempted = false;
-        while (!cancellationToken.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested && ShouldCaptureVideo)
         {
             if (!ShouldCaptureVideo)
             {
@@ -276,6 +259,12 @@ internal sealed class MediaCaptureService : IDisposable
                             break;
                         }
 
+                        if (!ShouldCaptureVideo)
+                        {
+                            previewStopped = true;
+                            break;
+                        }
+
                         Cv2.Resize(frame, resized, new OpenCvSharp.Size(videoFrameWidth, videoFrameHeight));
                         var averageColor = Cv2.Mean(resized);
                         var isBlackFrame =
@@ -351,7 +340,7 @@ internal sealed class MediaCaptureService : IDisposable
                 return;
             }
 
-            if (fallbackRequired && !cancellationToken.IsCancellationRequested)
+            if (fallbackRequired && !cancellationToken.IsCancellationRequested && ShouldCaptureVideo)
             {
                 if (Volatile.Read(ref previewEnabled) != 0)
                 {
@@ -418,6 +407,11 @@ internal sealed class MediaCaptureService : IDisposable
                     $"Windows Media Capture no recibió cuadros de «{selectedCameraName}» en 15 segundos.");
             }
 
+            if (!ShouldCaptureVideo)
+            {
+                continue;
+            }
+
             if (Volatile.Read(ref previewEnabled) != 0)
             {
                 PreviewFrameAvailable?.Invoke(jpegFrame);
@@ -458,6 +452,11 @@ internal sealed class MediaCaptureService : IDisposable
                     $"DirectShow no recibió cuadros de «{selectedCameraName}» en 15 segundos.");
             }
 
+            if (!ShouldCaptureVideo)
+            {
+                continue;
+            }
+
             if (Volatile.Read(ref previewEnabled) != 0)
             {
                 PreviewFrameAvailable?.Invoke(jpegFrame);
@@ -472,11 +471,7 @@ internal sealed class MediaCaptureService : IDisposable
 
     private sealed record CameraCaptureProfile(VideoCaptureAPIs Backend, string Name, int? FourCC);
 
-    private bool ShouldCaptureVideo =>
-        session is null
-            ? Volatile.Read(ref previewEnabled) != 0
-            : Volatile.Read(ref remoteCameraInUse) != 0 ||
-              Volatile.Read(ref previewEnabled) != 0;
+    private bool ShouldCaptureVideo => Volatile.Read(ref previewEnabled) != 0;
 
     private async Task SendFallbackFramesAsync(byte[] fallbackFrame, CancellationToken cancellationToken)
     {

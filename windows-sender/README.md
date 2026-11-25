@@ -3,9 +3,11 @@
 Aplicación para Windows 10/11. Permite elegir y guardar una cámara y un
 micrófono, abrir una vista previa local de la cámara con el botón del ojo y
 comprobar la señal de entrada del micrófono con un medidor en vivo. Estas
-pruebas locales funcionan sin conectar la Mac. Al apagar el preview sin una
-transmisión activa, la cámara se libera; al transmitir a la Mac, la captura
-continúa aunque el preview local esté apagado. Al cerrar la ventana permanece
+pruebas locales funcionan sin conectar la Mac. El video se captura y envía solo
+mientras la vista previa de Windows o la vista previa de Mac está encendida; la
+vista previa de Mac se refleja en Windows. Al apagar la vista previa, la cámara
+se libera y el envío de video se detiene, aunque Meet mantenga abierta la cámara
+virtual. El audio continúa por separado. Al cerrar la ventana permanece
 en el área de notificación; desde allí se puede volver a abrir o salir. La opción
 de inicio automático ejecuta la aplicación oculta al iniciar sesión.
 
@@ -25,8 +27,9 @@ virtual de NVIDIA Broadcast para probar y transmitir la señal ya procesada.
 La vista previa de la cámara y el medidor muestran la misma captura local que
 se envía cuando la Mac está conectada. El interruptor de vista previa de Mac
 también activa o apaga esta vista previa de Windows.
-Si la vista previa local funciona y el medidor reacciona al hablar, pero la Mac
-no recibe video o audio, la captura de Windows sí está generando señal y conviene
+Si la vista previa local está encendida y funciona, y el medidor reacciona al
+hablar, pero la Mac no recibe video o audio, la captura de Windows sí está
+generando señal y conviene
 revisar la recepción en macOS. Si alguna prueba local falla, revisa el dispositivo
 seleccionado, NVIDIA Broadcast y los permisos de privacidad de Windows.
 
@@ -45,8 +48,9 @@ desconecta y olvida la identidad guardada. Confirma la Mac que quieras enlazar;
 si aparece la anterior y deseas usar otra, rechaza esa solicitud para continuar
 la búsqueda.
 
-Al establecer la conexión segura, la captura y transmisión empiezan
-automáticamente. El selector de resolución permite enviar 720p (1280 × 720) o
+La conexión segura por sí sola no inicia el video: la captura y transmisión de
+cámara dependen del estado de la vista previa, no de que Meet active GDW Virtual
+Camera. El selector de resolución permite enviar 720p (1280 × 720) o
 1080p (1920 × 1080, opción predeterminada) a 60 cuadros por segundo. Cada cuadro
 se ajusta y envía como JPEG con las dimensiones seleccionadas, que el receptor
 puede leer directamente de la imagen; el cambio también reinicia la captura
@@ -54,8 +58,9 @@ local y se conserva al guardar la selección o conectar la Mac. Si la cámara no
 admite el modo de captura elegido, se selecciona el formato disponible más
 cercano y se ajusta la salida a la resolución seleccionada. El audio se envía
 como PCM mono de 48 kHz y 16 bits. Si falta o se desconecta la cámara, se envía
-una imagen genérica en la resolución seleccionada; si falta el micrófono, se
-envía silencio. El receptor Mac muestra la vista previa y el estado de recepción.
+una imagen genérica en la resolución seleccionada mientras la vista previa esté
+encendida; si falta el micrófono, se envía silencio. El receptor Mac muestra la
+vista previa y el estado de recepción.
 La captura intenta primero Windows Media Capture y luego abre el filtro
 DirectShow por su nombre exacto; esto permite probar cámaras virtuales que no
 aparecen en la enumeración de Media Capture. Si ambas rutas no están disponibles,

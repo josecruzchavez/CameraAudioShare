@@ -24,7 +24,6 @@ internal sealed class PairingClient : IDisposable
     private readonly CancellationTokenSource disconnectMonitoring = new();
     private readonly SemaphoreSlim streamWriteLock = new(1, 1);
     private int disconnectReported;
-    private int cameraInUse;
     private int remotePreviewEnabled;
     private long nextSequence;
     private ulong lastCameraControlSequence;
@@ -53,10 +52,8 @@ internal sealed class PairingClient : IDisposable
     public LocalInterfaceAddress LocalInterface { get; }
     public IPAddress LocalAddress { get; }
     public event Action? Disconnected;
-    public event Action<bool>? CameraUsageChanged;
     public event Action<bool>? CameraPreviewChanged;
     public bool IsDisconnected => Volatile.Read(ref disconnectReported) != 0;
-    public bool CameraInUse => Volatile.Read(ref cameraInUse) != 0;
     public bool RemotePreviewEnabled => Volatile.Read(ref remotePreviewEnabled) != 0;
 
     public async Task SendMediaFrameAsync(
@@ -545,13 +542,12 @@ internal sealed class PairingClient : IDisposable
         var enabled = plaintext[0] == 1;
         if (frame[0] == 3)
         {
-            if (Interlocked.Exchange(ref cameraInUse, enabled ? 1 : 0) != (enabled ? 1 : 0))
-            {
-                CameraUsageChanged?.Invoke(enabled);
-            }
+            // Accept legacy Meet camera-use controls, but let preview alone control capture.
+            return;
         }
-        else if (Interlocked.Exchange(ref remotePreviewEnabled, enabled ? 1 : 0) !=
-                 (enabled ? 1 : 0))
+
+        if (Interlocked.Exchange(ref remotePreviewEnabled, enabled ? 1 : 0) !=
+            (enabled ? 1 : 0))
         {
             CameraPreviewChanged?.Invoke(enabled);
         }
