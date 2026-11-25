@@ -31,5 +31,6 @@ windows-sender/GDW-ShareCameraAudio-win-x64.zip
 
 # IDE and editor files
 .idea/
+.vscode/settings.json
 *.swp
 *.swo
