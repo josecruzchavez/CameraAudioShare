@@ -150,7 +150,7 @@ private struct ReceiverView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
-            Text(receiver.cameraUsageStatus)
+            Text(receiver.previewControlStatus)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 

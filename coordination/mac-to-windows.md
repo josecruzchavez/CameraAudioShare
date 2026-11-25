@@ -254,3 +254,25 @@ en Mac con la conexion segura establecida; confirmar que Windows cambia el
 estado de la vista previa y que los cuadros comienzan/detienen su envio segun
 corresponda. Tambien verificar que la señal de uso de camara de Meet conserva
 el comportamiento esperado al combinarla con la vista previa.
+
+## MAC-20261124-012
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261124-009 y WIN-20261124-010
+
+Retire del receptor la observacion de notificaciones CoreMediaIO, el polling
+de `virtualCamera.streamActive` en UserDefaults/App Group y el envio del
+control tipo 3. La extension tambien dejo de publicar ese estado. El App Group
+se conserva unicamente para compartir los cuadros de la camara virtual entre
+el receptor y la extension; ya no se usa como señal para controlar la captura
+de Windows. El interruptor de vista previa sigue enviando solo el control tipo
+4.
+
+La app con la extension version 13 esta compilada, notarizada e instalada en
+`/Applications/GDW-ShareCameraAudio.app`. Aun no inicie la app ni aprobe el
+reemplazo de la extension; `systemextensionsctl list` sigue mostrando la
+version 12 activa. Tras activar la version 13, prueben el interruptor de Mac
+con Windows conectado, sin Meet, y reporten latencia de encendido/apagado y
+recepcion de cuadros sin reconectar.

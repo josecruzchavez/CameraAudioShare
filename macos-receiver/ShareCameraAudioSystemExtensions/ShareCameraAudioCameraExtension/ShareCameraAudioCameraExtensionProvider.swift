@@ -6,16 +6,12 @@ import os.log
 private let cameraWidth = 1920
 private let cameraHeight = 1080
 private let cameraFrameRate: Int32 = 60
-private let cameraUsageAppGroup = "J7VGT92T67.com.gdw.sharecameraaudio"
-private let cameraUsageDefaultsKey = "virtualCamera.streamActive"
-private let cameraUsageNotification = "com.gdw.sharecameraaudio.camera-stream-usage-changed"
 
 private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
     private(set) var device: CMIOExtensionDevice!
     private var streamSource: CameraStreamSource!
     private var streamSink: CameraStreamSink!
     private var streamCount = 0
-    private var publishedCameraUsage: Bool?
     private var sinkStarted = false
     private var consumingSinkBuffer = false
     private var sinkClient: CMIOExtensionClient?
@@ -91,7 +87,6 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
         } catch {
             fatalError("Unable to add camera stream: \(error.localizedDescription)")
         }
-        publishCameraUsage(isActive: false, force: true)
     }
 
     var availableProperties: Set<CMIOExtensionProperty> {
@@ -120,7 +115,6 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
             "CoreMediaIO camera stream started; active streams=%{public}d",
             Int32(streamCount)
         )
-        publishCameraUsage(isActive: true)
         guard streamCount == 1 else { return }
 
         let timer = DispatchSource.makeTimerSource(queue: timerQueue)
@@ -140,32 +134,9 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
             "CoreMediaIO camera stream stopped; active streams=%{public}d",
             Int32(streamCount)
         )
-        publishCameraUsage(isActive: streamCount > 0)
         guard streamCount == 0 else { return }
         timer?.cancel()
         timer = nil
-    }
-
-    private func publishCameraUsage(isActive: Bool, force: Bool = false) {
-        guard force || publishedCameraUsage != isActive else { return }
-        publishedCameraUsage = isActive
-        if let defaults = UserDefaults(suiteName: cameraUsageAppGroup) {
-            defaults.set(isActive, forKey: cameraUsageDefaultsKey)
-            _ = defaults.synchronize()
-        } else {
-            os_log(.error, "Camera usage app group is unavailable")
-        }
-        os_log(
-            .default,
-            "Virtual camera usage changed: active=%{public}d streams=%{public}d",
-            isActive ? Int32(1) : Int32(0),
-            Int32(streamCount)
-        )
-        DistributedNotificationCenter.default().post(
-            name: Notification.Name(cameraUsageNotification),
-            object: nil,
-            userInfo: ["active": isActive]
-        )
     }
 
     func startStreamingSink(client: CMIOExtensionClient) {
