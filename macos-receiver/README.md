@@ -66,9 +66,11 @@ Sistema > General > Ítems de inicio.
 
 Al hacer clic en el icono se muestran el estado de conexión, la vista previa
 recibida, los contadores de video/audio y el interruptor de inicio de sesión.
-También se muestran las dimensiones reales del video JPEG/H.264 decodificado,
+También se muestran las dimensiones reales del video JPEG/H.264/AV1 decodificado,
 los FPS recibidos en ventanas de un segundo y la resolución recibida desde
 Windows.
+La decodificación AV1 requiere compatibilidad de VideoToolbox en el hardware y
+macOS; se verificó disponible en una MacBook Pro M5 Pro con macOS 27.2.1.
 El estado distingue entre sin conexión, conectando, conectado sin señal y
 recepción activa.
 

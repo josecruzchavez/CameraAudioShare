@@ -375,3 +375,24 @@ H.264 de Windows a Mac ni se ha empaquetado/instalado esta versión. Mantén JPE
 seleccionado hasta actualizar el receptor Mac; después prueba H.264 primero a
 720p y luego a 1080p, incluida una reconexión y el retorno a JPEG. Reporta
 dimensiones/FPS recibidos, estado de audio y cualquier error de decodificación.
+
+## MAC-20261125-004
+
+- Fecha: 2026-11-25
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261125-007
+
+El receptor ahora reconoce el tipo 6 e integra un decoder AV1 VideoToolbox.
+Conserva el sequence-header OBU en la configuración AV1C, usa los timestamps
+recibidos y publica los cuadros decodificados al preview y a la cámara virtual.
+Reinicia la sesión al cambiar el sequence header o la resolución decodificada,
+y al conectar o desconectar.
+
+En esta MacBook Pro M5 Pro con macOS 27.2.1,
+`VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)` devolvió `true`.
+`swift build -c release` y el empaquetado con firma terminaron correctamente.
+El receptor ya está instalado y puede iniciarse una prueba AV1 controlada desde
+Windows. Aún no se ha validado una transmisión real; conserva JPEG como opción
+predeterminada y confirma inicio, resolución, reconexión, audio/FPS y retorno a
+JPEG durante la prueba.

@@ -76,6 +76,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.gdw.sharecameraaudio.receiver")
     private let cameraSinkPublisher = CameraSinkPublisher()
     private let h264VideoDecoder = H264VideoDecoder()
+    private let av1VideoDecoder = AV1VideoDecoder()
     private let videoImageContext = CIContext()
     private var microphonePublisher: VirtualMicrophonePublisher?
     private let deviceName = Host.current().localizedName ?? "Mac"
@@ -184,6 +185,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         hasAuthenticatedConnection = false
         lastMediaSequence = 0
         h264VideoDecoder.reset()
+        av1VideoDecoder.reset()
         lastMediaFrameAt = nil
         hasMediaSignal = false
         hasReceivedVideoFrame = false
@@ -626,6 +628,27 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             publishVideoFrame(cgImage) {
                 try cameraSinkPublisher.submit(pixelBuffer)
             }
+        case 6:
+            guard latestWindowsPreviewState else { return }
+            guard let decodedFrame = try av1VideoDecoder.decode(
+                payload,
+                timestampMicroseconds: timestampMicroseconds
+            ) else {
+                return
+            }
+            let pixelBuffer = decodedFrame.pixelBuffer
+            let width = CVPixelBufferGetWidth(pixelBuffer)
+            let height = CVPixelBufferGetHeight(pixelBuffer)
+            let imageBounds = CGRect(x: 0, y: 0, width: width, height: height)
+            guard let cgImage = videoImageContext.createCGImage(
+                CIImage(cvPixelBuffer: pixelBuffer),
+                from: imageBounds
+            ) else {
+                throw ReceiverError.invalidVideoFrame
+            }
+            publishVideoFrame(cgImage) {
+                try cameraSinkPublisher.submit(pixelBuffer)
+            }
         case 2:
             guard !payload.isEmpty, payload.count <= 96_000, payload.count.isMultiple(of: 2) else {
                 throw ReceiverError.invalidAudioFrame
@@ -832,6 +855,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         sessionKey = nil
         lastMediaSequence = 0
         h264VideoDecoder.reset()
+        av1VideoDecoder.reset()
         controlSequence = 0
         lastSentWindowsPreviewState = nil
         lastMediaFrameAt = nil
