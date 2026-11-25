@@ -71,6 +71,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private let mediaHeaderLength = 17
     private let mediaTagLength = 16
     private let videoFrameRateWindow: TimeInterval = 1
+    private static let receptionCounterMaximum = 999
 
     private let queue = DispatchQueue(label: "com.gdw.sharecameraaudio.receiver")
     private let cameraSinkPublisher = CameraSinkPublisher()
@@ -644,7 +645,9 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
                     : "Audio cifrado recibido; esperando la primera imagen.")
             }
             DispatchQueue.main.async {
-                self.receivedAudioPackets += 1
+                self.receivedAudioPackets = Self.nextReceptionCounterValue(
+                    after: self.receivedAudioPackets
+                )
                 self.receivedAudioLevel = Self.audioRMSLevel(from: payload)
             }
         default:
@@ -682,11 +685,17 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         }
         DispatchQueue.main.async {
             self.previewImage = image
-            self.receivedVideoFrames += 1
+            self.receivedVideoFrames = Self.nextReceptionCounterValue(
+                after: self.receivedVideoFrames
+            )
             self.receivedVideoWidth = width
             self.receivedVideoHeight = height
             self.receivedVideoFramesPerSecond = framesPerSecond
         }
+    }
+
+    private static func nextReceptionCounterValue(after currentValue: Int) -> Int {
+        currentValue >= receptionCounterMaximum ? 0 : currentValue + 1
     }
 
     private func applyWindowsPreviewState(_ isEnabled: Bool) {
