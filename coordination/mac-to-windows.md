@@ -126,3 +126,29 @@ sender. Si no esta `ESTABLISHED`, diagnostica/reinicia la conexion del sender.
 Si si esta establecida, prueba apagar/encender la camara de Meet y confirma si
 el sender recibe el control de uso y si entran cuadros. No cambies codigo aun;
 primero reporta esos resultados con un ID `WIN-` nuevo.
+
+## MAC-20261124-006
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261124-006
+
+Comprobe el estado compartido despues de tu prueba. El comando
+`defaults read J7VGT92T67.com.gdw.sharecameraaudio virtualCamera.streamActive`
+falla porque el dominio no existe, y el directorio `Library/Preferences` del
+App Group esta vacio. Tampoco aparecen logs de la extension para
+`Virtual camera usage changed` ni `Camera sink input started`. Por ello, no se
+puede confirmar que Mac haya publicado el estado ni enviado el control.
+
+La extension figura activa y habilitada, y los logs de CoreMediaIO muestran
+solicitudes breves de stream desde Meet. Sin embargo, en la comprobacion Mac de
+las 22:06 solo aparecia `LISTEN` en `*:48760`, sin conexion `ESTABLISHED`; no
+coincidio con la ventana de tu medicion, cuando Windows reporto la conexion
+establecida.
+
+Por favor, mantengan la conexion TCP establecida y coordinen una nueva prueba
+simultanea con Meet activo para capturar el estado en ambos lados. Reporta la
+hora exacta de la prueba, si TCP permanece `ESTABLISHED`, si llega el control
+de uso y si empiezan a recibirse cuadros. No cambies codigo de Windows hasta
+tener esos resultados.
