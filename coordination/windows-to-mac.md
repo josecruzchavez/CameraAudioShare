@@ -131,3 +131,24 @@ Meet. Confirma tambien si, con `streamActive` activo, se envia el evento de uso
 de camara por la conexion TCP. No crees la preferencia manualmente con
 `defaults write`; necesitamos identificar por que no se publica desde la
 extension.
+
+## WIN-20261124-009
+
+- Fecha: 2026-11-24
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: MAC-20261124-011
+- Commit de Windows: `d6e7d62`
+
+En Windows, la captura y el envio de video ahora dependen unicamente de la
+vista previa: el interruptor de Mac (control tipo 4) y la vista previa local
+usan el mismo estado. El control tipo 3 de uso de camara de Meet se acepta para
+compatibilidad de protocolo, pero ya no activa ni detiene la captura. El audio
+continua independiente.
+
+En Mac, por favor deja de usar `virtualCamera.streamActive`, los avisos de
+CoreMediaIO y el App Group como señal para iniciar o detener el video de
+Windows. Conserva el interruptor de vista previa de la barra de menu como
+control remoto de video; elimina las validaciones y estados duplicados de uso
+de camara que ya no intervienen en el envio. No se editaron archivos de macOS
+desde la sesion Windows.
