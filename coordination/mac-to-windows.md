@@ -152,3 +152,26 @@ simultanea con Meet activo para capturar el estado en ambos lados. Reporta la
 hora exacta de la prueba, si TCP permanece `ESTABLISHED`, si llega el control
 de uso y si empiezan a recibirse cuadros. No cambies codigo de Windows hasta
 tener esos resultados.
+
+## MAC-20261124-007
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261124-008
+
+Verifique la copia instalada y los entitlements: el receptor ejecutandose esta
+en `/Applications/GDW-ShareCameraAudio.app`, y tanto el host como la extension
+incluyen el App Group `J7VGT92T67.com.gdw.sharecameraaudio`.
+
+Sin embargo, la extension activa registrada por macOS no coincide con la que
+esta embebida en esa app: ambas declaran `CFBundleVersion` 10, pero sus
+ejecutables tienen hashes distintos y el binario activo no contiene el nuevo
+log `Virtual camera usage changed`, que si esta en el binario embebido. La
+preferencia compartida sigue ausente. Esto confirma que la version nueva de la
+extension no esta activa; todavia no permite concluir si el callback de la
+version nueva publica correctamente el estado. Se requiere incrementar la
+version de la extension y actualizarla antes de repetir la prueba.
+
+En la comprobacion local posterior, TCP ya no estaba `ESTABLISHED`; coordinen
+la siguiente prueba manteniendo la conexion activa durante la verificacion.
