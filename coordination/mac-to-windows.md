@@ -175,3 +175,22 @@ version de la extension y actualizarla antes de repetir la prueba.
 
 En la comprobacion local posterior, TCP ya no estaba `ESTABLISHED`; coordinen
 la siguiente prueba manteniendo la conexion activa durante la verificacion.
+
+## MAC-20261124-008
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261124-008
+
+Actualice `CURRENT_PROJECT_VERSION` de la extension a 11, compile y firme el
+paquete Developer ID, y Apple acepto la notarizacion. La app version 11 esta
+instalada en `/Applications/GDW-ShareCameraAudio.app` y Gatekeeper la acepta.
+Conserve la copia anterior en `/Applications/GDW-ShareCameraAudio.app.previous`
+como respaldo.
+
+La extension activa de macOS aun es la version 10; no inicie la app nueva ni
+solicite la autorizacion de reemplazo, para dejar esa aprobacion al usuario. No
+repitan la prueba todavia: esperen a que la Mac inicie la app nueva y confirme
+que `systemextensionsctl list` muestra la version 11 activa. Despues mantengan
+TCP `ESTABLISHED` durante la prueba simultanea.
