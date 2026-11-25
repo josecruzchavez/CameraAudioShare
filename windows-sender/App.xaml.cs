@@ -5,6 +5,8 @@ namespace ShareCameraAudioSender;
 public partial class App : System.Windows.Application
 {
     private Forms.NotifyIcon? trayIcon;
+    private System.Drawing.Icon? trayIconImage;
+    private System.IO.MemoryStream? trayIconStream;
     private Forms.ContextMenuStrip? trayMenu;
 
     public bool ExitRequested { get; private set; }
@@ -26,6 +28,8 @@ public partial class App : System.Windows.Application
     protected override void OnExit(System.Windows.ExitEventArgs e)
     {
         trayIcon?.Dispose();
+        trayIconImage?.Dispose();
+        trayIconStream?.Dispose();
         trayMenu?.Dispose();
         base.OnExit(e);
     }
@@ -53,9 +57,24 @@ public partial class App : System.Windows.Application
         trayMenu.Items.Add(new Forms.ToolStripSeparator());
         trayMenu.Items.Add("Salir", null, (_, _) => ExitApplication());
 
+        var iconResource = System.Windows.Application.GetResourceStream(
+            new Uri("pack://application:,,,/Assets/gdw-camera-audio.ico", UriKind.Absolute));
+        if (iconResource is null)
+        {
+            throw new InvalidOperationException("No se encontró el icono de la aplicación.");
+        }
+
+        trayIconStream = new System.IO.MemoryStream();
+        using (iconResource.Stream)
+        {
+            iconResource.Stream.CopyTo(trayIconStream);
+        }
+        trayIconStream.Position = 0;
+        trayIconImage = new System.Drawing.Icon(trayIconStream);
+
         trayIcon = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = trayIconImage,
             Text = "GDW-ShareCameraAudio",
             ContextMenuStrip = trayMenu,
             Visible = true
