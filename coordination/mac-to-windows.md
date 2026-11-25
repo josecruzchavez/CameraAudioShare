@@ -233,3 +233,24 @@ proceso de la app no esta ejecutandose. Esperen a que el usuario inicie la app
 v12 y autorice la actualizacion de la extension; despues confirmen version 12
 activa, TCP `ESTABLISHED`, recepcion del control y cuadros. No cambies codigo
 de Windows antes de esa prueba.
+
+## MAC-20261124-011
+
+- Fecha: 2026-11-24
+- De: sesion en la Mac
+- Para: sesion en la PC con Windows
+- Responde a: WIN-20261124-008
+
+El interruptor de vista previa de Mac ahora envia un control cifrado tipo 4 por
+la conexion autenticada. Windows interpreta ese control como el estado de su
+vista previa y lo aplica al capturador; asi, activarla desde Mac inicia la
+captura aunque Meet aun no este usando la camara, y apagarla puede detenerla
+cuando tampoco haya otro consumidor. El control de uso de camara tipo 3 se
+mantiene sin cambios. La misma modificacion incluye el receptor Windows para
+que ambos extremos reconozcan el nuevo control.
+
+Prueba requerida: activar y apagar repetidamente el interruptor de vista previa
+en Mac con la conexion segura establecida; confirmar que Windows cambia el
+estado de la vista previa y que los cuadros comienzan/detienen su envio segun
+corresponda. Tambien verificar que la señal de uso de camara de Meet conserva
+el comportamiento esperado al combinarla con la vista previa.

@@ -107,6 +107,7 @@ private struct ReceiverView: View {
 
             Button {
                 isPreviewVisible.toggle()
+                receiver.setWindowsPreviewEnabled(isPreviewVisible)
             } label: {
                 ZStack {
                     if isPreviewVisible, let image = receiver.previewImage {
@@ -118,7 +119,7 @@ private struct ReceiverView: View {
                         VStack(spacing: 8) {
                             Image(systemName: isPreviewVisible ? "video" : "video.slash")
                                 .font(.system(size: 30))
-                            Text(isPreviewVisible ? "Esperando señal de Windows" : "Vista previa apagada")
+                            Text(isPreviewVisible ? "Esperando señal de Windows" : "Vista previa de Windows apagada")
                                 .font(.caption)
                         }
                         .foregroundStyle(.secondary)
@@ -131,19 +132,27 @@ private struct ReceiverView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Haz clic para encender o apagar la vista previa")
+            .help("Enciende o apaga la vista previa de la cámara en Windows")
 
             HStack {
                 Text(
                     receiver.receivedVideoWidth > 0
-                        ? "Dimensiones: \(receiver.receivedVideoWidth) × \(receiver.receivedVideoHeight) px"
-                        : "Dimensiones: —"
+                        ? "Recibido: \(receiver.receivedVideoWidth) × \(receiver.receivedVideoHeight) px"
+                        : "Recibido: —"
                 )
                 Spacer()
-                Text("FPS: \(receiver.receivedVideoFramesPerSecond, specifier: "%.1f")")
+                Text("FPS recibidos: \(receiver.receivedVideoFramesPerSecond, specifier: "%.1f")")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+
+            Text("Salida virtual GDW: \(receiver.virtualCameraOutputDescription)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Text(receiver.cameraUsageStatus)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
 
             HStack(spacing: 8) {
                 Label("\(receiver.receivedVideoFrames)", systemImage: "video")

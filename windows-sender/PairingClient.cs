@@ -25,6 +25,7 @@ internal sealed class PairingClient : IDisposable
     private readonly SemaphoreSlim streamWriteLock = new(1, 1);
     private int disconnectReported;
     private int cameraInUse;
+    private int remotePreviewEnabled;
     private long nextSequence;
     private ulong lastCameraControlSequence;
 
@@ -43,7 +44,7 @@ internal sealed class PairingClient : IDisposable
         LocalInterface = selectedCandidate.LocalInterface;
         LocalAddress = ((IPEndPoint)client.Client.LocalEndPoint!).Address;
         _ = MonitorDisconnectAsync();
-        _ = ReceiveCameraUsageAsync();
+        _ = ReceiveMacControlAsync();
     }
 
     public byte[] ReceiverPublicKey { get; }
@@ -53,8 +54,10 @@ internal sealed class PairingClient : IDisposable
     public IPAddress LocalAddress { get; }
     public event Action? Disconnected;
     public event Action<bool>? CameraUsageChanged;
+    public event Action<bool>? CameraPreviewChanged;
     public bool IsDisconnected => Volatile.Read(ref disconnectReported) != 0;
     public bool CameraInUse => Volatile.Read(ref cameraInUse) != 0;
+    public bool RemotePreviewEnabled => Volatile.Read(ref remotePreviewEnabled) != 0;
 
     public async Task SendMediaFrameAsync(
         byte mediaType,
@@ -461,7 +464,7 @@ internal sealed class PairingClient : IDisposable
         }
     }
 
-    private async Task ReceiveCameraUsageAsync()
+    private async Task ReceiveMacControlAsync()
     {
         var lengthBuffer = new byte[sizeof(uint)];
         try
@@ -472,12 +475,12 @@ internal sealed class PairingClient : IDisposable
                 var bodyLength = BinaryPrimitives.ReadUInt32BigEndian(lengthBuffer);
                 if (bodyLength != CameraControlBodyLength)
                 {
-                    throw new InvalidDataException("La Mac envió un control de cámara con tamaño no válido.");
+                    throw new InvalidDataException("La Mac envió un control con tamaño no válido.");
                 }
 
                 var frame = new byte[CameraControlBodyLength];
                 await ReadExactlyAsync(frame, disconnectMonitoring.Token);
-                ProcessCameraUsageFrame(frame);
+                ProcessMacControlFrame(frame);
             }
         }
         catch (OperationCanceledException) when (disconnectMonitoring.IsCancellationRequested)
@@ -505,18 +508,18 @@ internal sealed class PairingClient : IDisposable
         }
     }
 
-    private void ProcessCameraUsageFrame(byte[] frame)
+    private void ProcessMacControlFrame(byte[] frame)
     {
-        if (frame.Length != CameraControlBodyLength || frame[0] != 3 ||
+        if (frame.Length != CameraControlBodyLength || (frame[0] != 3 && frame[0] != 4) ||
             lastCameraControlSequence == ulong.MaxValue)
         {
-            throw new InvalidDataException("La Mac envió un control de cámara no válido.");
+            throw new InvalidDataException("La Mac envió un control no válido.");
         }
 
         var sequence = BinaryPrimitives.ReadUInt64BigEndian(frame.AsSpan(1, sizeof(ulong)));
         if (sequence != lastCameraControlSequence + 1)
         {
-            throw new InvalidDataException("La secuencia del control de cámara no es válida.");
+            throw new InvalidDataException("La secuencia del control no es válida.");
         }
 
         Span<byte> nonce = stackalloc byte[12];
@@ -535,15 +538,22 @@ internal sealed class PairingClient : IDisposable
 
         if (plaintext[0] > 1)
         {
-            throw new InvalidDataException("El estado de cámara recibido no es válido.");
+            throw new InvalidDataException("El estado recibido no es válido.");
         }
 
         lastCameraControlSequence = sequence;
-        var isCameraInUse = plaintext[0] == 1;
-        if (Interlocked.Exchange(ref cameraInUse, isCameraInUse ? 1 : 0) !=
-            (isCameraInUse ? 1 : 0))
+        var enabled = plaintext[0] == 1;
+        if (frame[0] == 3)
         {
-            CameraUsageChanged?.Invoke(isCameraInUse);
+            if (Interlocked.Exchange(ref cameraInUse, enabled ? 1 : 0) != (enabled ? 1 : 0))
+            {
+                CameraUsageChanged?.Invoke(enabled);
+            }
+        }
+        else if (Interlocked.Exchange(ref remotePreviewEnabled, enabled ? 1 : 0) !=
+                 (enabled ? 1 : 0))
+        {
+            CameraPreviewChanged?.Invoke(enabled);
         }
     }
 

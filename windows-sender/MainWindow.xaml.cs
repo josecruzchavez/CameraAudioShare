@@ -285,10 +285,16 @@ public partial class MainWindow : System.Windows.Window
         }
 
         cameraPreviewEnabled = !cameraPreviewEnabled;
-        CameraPreviewButton.Content = cameraPreviewEnabled ? "Ocultar vista previa" : "Ver vista previa";
-        if (cameraPreviewEnabled)
+        ApplyCameraPreviewState(cameraPreviewEnabled, restartCaptureIfMissing: true);
+    }
+
+    private void ApplyCameraPreviewState(bool enabled, bool restartCaptureIfMissing = false)
+    {
+        cameraPreviewEnabled = enabled;
+        CameraPreviewButton.Content = enabled ? "Ocultar vista previa" : "Ver vista previa";
+        if (enabled)
         {
-            CameraPreviewStatus("Iniciando vista previa local...");
+            CameraPreviewStatus("Iniciando vista previa...");
         }
         else
         {
@@ -298,13 +304,13 @@ public partial class MainWindow : System.Windows.Window
             CameraPreviewPlaceholder.Visibility = Visibility.Visible;
         }
 
-        if (mediaCapture is null)
+        if (mediaCapture is not null)
+        {
+            mediaCapture.SetCameraPreviewEnabled(enabled);
+        }
+        else if (restartCaptureIfMissing)
         {
             RestartCaptureForCurrentSelection();
-        }
-        else
-        {
-            mediaCapture.SetCameraPreviewEnabled(cameraPreviewEnabled);
         }
     }
 
@@ -488,6 +494,13 @@ public partial class MainWindow : System.Windows.Window
                     mediaCapture?.SetRemoteCameraInUse(isInUse);
                 }
             });
+            session.CameraPreviewChanged += enabled => Dispatcher.BeginInvoke(() =>
+            {
+                if (ReferenceEquals(pairingClient, session))
+                {
+                    ApplyCameraPreviewState(enabled);
+                }
+            });
             settings.TrustedReceiverPublicKey = Convert.ToBase64String(session.ReceiverPublicKey);
             try
             {
@@ -504,6 +517,7 @@ public partial class MainWindow : System.Windows.Window
                 $"{session.LocalInterface.InterfaceType} «{session.LocalInterface.InterfaceName}» " +
                 $"({session.LocalAddress}) hacia {session.SelectedReceiver.Address}.";
             StartMediaCapture(session);
+            ApplyCameraPreviewState(session.RemotePreviewEnabled);
         }
         catch (Exception exception) when (
             exception is SocketException or IOException or InvalidDataException or ArgumentException

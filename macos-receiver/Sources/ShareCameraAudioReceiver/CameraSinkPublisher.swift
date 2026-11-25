@@ -10,6 +10,7 @@ final class CameraSinkPublisher {
     private let deviceUID = "7E0420B0-AB15-4B47-AC24-71FD4A639F05"
     private let width = 1920
     private let height = 1080
+    private let frameRate: Int32 = 60
     private let workQueue = DispatchQueue(label: "com.gdw.sharecameraaudio.camera-sink")
     private var mirrorHorizontally = false
     private var mirrorVertically = false
@@ -20,6 +21,10 @@ final class CameraSinkPublisher {
     private var sequence: Int64 = 0
     private var formatDescription: CMVideoFormatDescription?
     private var pixelBufferPool: CVPixelBufferPool?
+
+    var outputFormatDescription: String {
+        "\(width) × \(height) px, \(frameRate) FPS"
+    }
 
     func setImageReflection(horizontal: Bool, vertical: Bool) {
         workQueue.sync {
@@ -125,7 +130,7 @@ final class CameraSinkPublisher {
         sequence += 1
         let timestamp = CMClockGetTime(CMClockGetHostTimeClock())
         var timing = CMSampleTimingInfo(
-            duration: CMTime(value: 1, timescale: 60),
+            duration: CMTime(value: 1, timescale: frameRate),
             presentationTimeStamp: timestamp,
             decodeTimeStamp: .invalid
         )

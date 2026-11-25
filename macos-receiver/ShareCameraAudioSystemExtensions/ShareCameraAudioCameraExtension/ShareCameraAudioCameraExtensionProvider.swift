@@ -115,6 +115,11 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
 
     func startStreaming() {
         streamCount += 1
+        os_log(
+            .default,
+            "CoreMediaIO camera stream started; active streams=%{public}d",
+            Int32(streamCount)
+        )
         publishCameraUsage(isActive: true)
         guard streamCount == 1 else { return }
 
@@ -130,6 +135,11 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
     func stopStreaming() {
         guard streamCount > 0 else { return }
         streamCount -= 1
+        os_log(
+            .default,
+            "CoreMediaIO camera stream stopped; active streams=%{public}d",
+            Int32(streamCount)
+        )
         publishCameraUsage(isActive: streamCount > 0)
         guard streamCount == 0 else { return }
         timer?.cancel()
@@ -138,13 +148,19 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
 
     private func publishCameraUsage(isActive: Bool, force: Bool = false) {
         guard force || publishedCameraUsage != isActive else { return }
-        guard let defaults = UserDefaults(suiteName: cameraUsageAppGroup) else {
-            os_log(.error, "Camera usage app group is unavailable")
-            return
-        }
-        defaults.set(isActive, forKey: cameraUsageDefaultsKey)
-        defaults.synchronize()
         publishedCameraUsage = isActive
+        if let defaults = UserDefaults(suiteName: cameraUsageAppGroup) {
+            defaults.set(isActive, forKey: cameraUsageDefaultsKey)
+            _ = defaults.synchronize()
+        } else {
+            os_log(.error, "Camera usage app group is unavailable")
+        }
+        os_log(
+            .default,
+            "Virtual camera usage changed: active=%{public}d streams=%{public}d",
+            isActive ? Int32(1) : Int32(0),
+            Int32(streamCount)
+        )
         DistributedNotificationCenter.default().post(
             name: Notification.Name(cameraUsageNotification),
             object: nil,
@@ -358,14 +374,18 @@ private final class CameraStreamSource: NSObject, CMIOExtensionStreamSource {
     func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool { true }
 
     func startStream() throws {
+        os_log(.default, "CoreMediaIO stream source startStream callback")
         guard let source = device.source as? CameraDeviceSource else {
+            os_log(.error, "Camera device source unavailable when starting stream")
             throw CameraExtensionError.invalidDeviceSource
         }
         source.startStreaming()
     }
 
     func stopStream() throws {
+        os_log(.default, "CoreMediaIO stream source stopStream callback")
         guard let source = device.source as? CameraDeviceSource else {
+            os_log(.error, "Camera device source unavailable when stopping stream")
             throw CameraExtensionError.invalidDeviceSource
         }
         source.stopStreaming()

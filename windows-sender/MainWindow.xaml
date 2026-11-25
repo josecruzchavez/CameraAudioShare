@@ -184,7 +184,7 @@
                                         Content="Ver vista previa"
                                         Style="{StaticResource SecondaryButtonStyle}"
                                         Height="36" MinWidth="145"
-                                        ToolTip="Mostrar u ocultar la vista previa local"
+                                        ToolTip="Mostrar u ocultar la vista previa; también puede controlarse desde Mac"
                                         Click="CameraPreviewButton_Click" />
                             </Grid>
 

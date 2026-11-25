@@ -23,7 +23,8 @@ identidad confiable de la Mac se guardan en `%AppData%\GDW\ShareCameraAudio\sett
 Si usas NVIDIA Broadcast, selecciona en la lista la cámara o el micrófono
 virtual de NVIDIA Broadcast para probar y transmitir la señal ya procesada.
 La vista previa de la cámara y el medidor muestran la misma captura local que
-se envía cuando la Mac está conectada.
+se envía cuando la Mac está conectada. El interruptor de vista previa de Mac
+también activa o apaga esta vista previa de Windows.
 Si la vista previa local funciona y el medidor reacciona al hablar, pero la Mac
 no recibe video o audio, la captura de Windows sí está generando señal y conviene
 revisar la recepción en macOS. Si alguna prueba local falla, revisa el dispositivo

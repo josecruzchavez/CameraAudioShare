@@ -44,6 +44,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     @Published private(set) var status = "Iniciando receptor..."
     @Published private(set) var connectionState = ReceiverConnectionState.waiting
     @Published private(set) var cameraShareStatus = "Cámara virtual sin activar."
+    @Published private(set) var cameraUsageStatus = "Esperando el estado de la cámara virtual."
     @Published private(set) var microphoneShareStatus = "Micrófono virtual en espera."
     @Published private(set) var pendingApproval: PeerApproval?
     @Published private(set) var previewImage: NSImage?
@@ -53,6 +54,18 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     @Published private(set) var receivedVideoFramesPerSecond = 0.0
     @Published private(set) var receivedAudioPackets = 0
     @Published private(set) var receivedAudioLevel = 0.0
+
+    var virtualCameraOutputDescription: String {
+        cameraSinkPublisher.outputFormatDescription
+    }
+
+    func setWindowsPreviewEnabled(_ isEnabled: Bool) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.latestWindowsPreviewState = isEnabled
+            self.sendWindowsPreviewStateIfNeeded()
+        }
+    }
 
     private let maximumMediaFrameLength = 8 * 1024 * 1024
     private let mediaHeaderLength = 17
@@ -82,16 +95,30 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private var cameraUsageObserver: NSObjectProtocol?
     private var lastSentCameraUsageState: Bool?
     private var cameraControlSequence: UInt64 = 0
+    private var latestCameraUsageState: Bool?
+    private var lastCameraUsageNotificationState: Bool?
+    private var currentCameraUsageStatus: String?
+    private var latestWindowsPreviewState =
+        UserDefaults.standard.object(forKey: "showCameraPreview") as? Bool ?? true
+    private var lastSentWindowsPreviewState: Bool?
 
     init() {
         cameraUsageObserver = DistributedNotificationCenter.default().addObserver(
             forName: Self.cameraUsageNotification,
             object: nil,
             queue: nil
-        ) { [weak self] _ in
+        ) { [weak self] notification in
             guard let self else { return }
+            guard let isActive = notification.userInfo?["active"] as? Bool else {
+                self.queue.async {
+                    self.publishCameraUsageStatus("La extensión notificó un estado de cámara inválido.")
+                }
+                return
+            }
             self.queue.async {
-                self.sendCameraUsageStateIfNeeded()
+                self.latestCameraUsageState = isActive
+                self.lastCameraUsageNotificationState = isActive
+                self.sendCameraUsageStateIfNeeded(stateOverride: isActive)
             }
         }
         queue.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -427,6 +454,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
                         self.sessionKey = sessionKey
                         self.hasAuthenticatedConnection = true
                         self.sendCameraUsageStateIfNeeded(force: true)
+                        self.sendWindowsPreviewStateIfNeeded(force: true)
                         self.publish(
                             "Conexión segura. Esperando la transmisión de audio y video.",
                             state: .connected
@@ -659,22 +687,52 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     }
 
     private func pollCameraUsage() {
-        _ = cameraUsageDefaults?.synchronize()
+        if let cameraUsageDefaults {
+            _ = cameraUsageDefaults.synchronize()
+            let persistedState = cameraUsageDefaults.bool(forKey: Self.cameraUsageDefaultsKey)
+            if lastCameraUsageNotificationState == nil ||
+                persistedState == lastCameraUsageNotificationState {
+                latestCameraUsageState = persistedState
+            }
+        }
         sendCameraUsageStateIfNeeded()
         queue.asyncAfter(deadline: .now() + 1) { [weak self] in
             self?.pollCameraUsage()
         }
     }
 
-    private func sendCameraUsageStateIfNeeded(force: Bool = false) {
-        guard let connection = activeConnection,
-              hasAuthenticatedConnection,
-              let cameraUsageDefaults else {
+    private func sendCameraUsageStateIfNeeded(
+        force: Bool = false,
+        stateOverride: Bool? = nil
+    ) {
+        let isActive: Bool
+        if let stateOverride {
+            latestCameraUsageState = stateOverride
+            isActive = stateOverride
+        } else if let latestCameraUsageState {
+            isActive = latestCameraUsageState
+        } else if let cameraUsageDefaults {
+            isActive = cameraUsageDefaults.bool(forKey: Self.cameraUsageDefaultsKey)
+            latestCameraUsageState = isActive
+        } else {
+            publishCameraUsageStatus("No se puede leer el estado de la cámara virtual.")
             return
         }
-        let isActive = cameraUsageDefaults.bool(forKey: Self.cameraUsageDefaultsKey)
-        guard force || lastSentCameraUsageState != isActive else { return }
+        let usageDescription = isActive ? "Stream virtual activo" : "Sin consumidores de cámara"
+        guard let connection = activeConnection else {
+            publishCameraUsageStatus("\(usageDescription); Windows desconectado.")
+            return
+        }
+        guard hasAuthenticatedConnection else {
+            publishCameraUsageStatus("\(usageDescription); autenticando conexión con Windows.")
+            return
+        }
+        guard force || lastSentCameraUsageState != isActive else {
+            publishCameraUsageStatus("\(usageDescription); estado ya enviado por TCP.")
+            return
+        }
         guard let sessionKey, cameraControlSequence < UInt64.max else {
+            publishCameraUsageStatus("No se pudo preparar el estado de cámara para Windows.")
             close(connection, status: "No se pudo preparar el estado de la cámara virtual.")
             return
         }
@@ -701,16 +759,25 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
             Self.appendBigEndian(UInt32(body.count), to: &packet)
             packet.append(body)
             lastSentCameraUsageState = isActive
+            publishCameraUsageStatus("\(usageDescription); enviando control a Windows.")
             connection.send(content: packet, completion: .contentProcessed { [weak self, weak connection] error in
-                guard let self, let connection, let error else { return }
+                guard let self, let connection else { return }
                 self.queue.async {
-                    self.close(
-                        connection,
-                        status: "No se pudo informar a Windows del uso de la cámara: \(error.localizedDescription)"
+                    guard self.activeConnection === connection else { return }
+                    if let error {
+                        self.close(
+                            connection,
+                            status: "No se pudo informar a Windows del uso de la cámara: \(error.localizedDescription)"
+                        )
+                        return
+                    }
+                    self.publishCameraUsageStatus(
+                        "\(usageDescription); control enviado a Windows por TCP."
                     )
                 }
             })
         } catch {
+            publishCameraUsageStatus("No se pudo cifrar el estado de cámara para Windows.")
             close(connection, status: "No se pudo cifrar el estado de la cámara: \(error.localizedDescription)")
         }
     }
@@ -722,6 +789,70 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         var bigEndianValue = value.bigEndian
         withUnsafeBytes(of: &bigEndianValue) {
             data.append(contentsOf: $0)
+        }
+    }
+
+    private func sendWindowsPreviewStateIfNeeded(force: Bool = false) {
+        let isEnabled = latestWindowsPreviewState
+        let previewDescription = isEnabled
+            ? "Vista previa de Windows encendida"
+            : "Vista previa de Windows apagada"
+        guard let connection = activeConnection else {
+            publishCameraUsageStatus("\(previewDescription); Windows desconectado.")
+            return
+        }
+        guard hasAuthenticatedConnection else {
+            publishCameraUsageStatus("\(previewDescription); autenticando conexión con Windows.")
+            return
+        }
+        guard force || lastSentWindowsPreviewState != isEnabled else {
+            return
+        }
+        guard let sessionKey, cameraControlSequence < UInt64.max else {
+            publishCameraUsageStatus("No se pudo preparar el control de vista previa para Windows.")
+            close(connection, status: "No se pudo preparar el control de vista previa.")
+            return
+        }
+
+        cameraControlSequence += 1
+        let sequence = cameraControlSequence
+        var header = Data([4])
+        Self.appendBigEndian(sequence, to: &header)
+        Self.appendBigEndian(UInt64(0), to: &header)
+        var nonce = Data("MAC1".utf8)
+        Self.appendBigEndian(sequence, to: &nonce)
+
+        do {
+            let sealedBox = try AES.GCM.seal(
+                Data([isEnabled ? 1 : 0]),
+                using: sessionKey,
+                nonce: AES.GCM.Nonce(data: nonce),
+                authenticating: header
+            )
+            var body = header
+            body.append(sealedBox.ciphertext)
+            body.append(sealedBox.tag)
+            var packet = Data()
+            Self.appendBigEndian(UInt32(body.count), to: &packet)
+            packet.append(body)
+            lastSentWindowsPreviewState = isEnabled
+            connection.send(content: packet, completion: .contentProcessed { [weak self, weak connection] error in
+                guard let self, let connection else { return }
+                self.queue.async {
+                    guard self.activeConnection === connection else { return }
+                    if let error {
+                        self.close(
+                            connection,
+                            status: "No se pudo cambiar la vista previa de Windows: \(error.localizedDescription)"
+                        )
+                        return
+                    }
+                    self.publishCameraUsageStatus("\(previewDescription); control enviado a Windows.")
+                }
+            })
+        } catch {
+            publishCameraUsageStatus("No se pudo cifrar el control de vista previa para Windows.")
+            close(connection, status: "No se pudo cifrar el control de vista previa: \(error.localizedDescription)")
         }
     }
 
@@ -739,6 +870,7 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
         lastMediaSequence = 0
         cameraControlSequence = 0
         lastSentCameraUsageState = nil
+        lastSentWindowsPreviewState = nil
         lastMediaFrameAt = nil
         hasMediaSignal = false
         hasReceivedVideoFrame = false
@@ -774,6 +906,14 @@ final class ReceiverModel: ObservableObject, @unchecked Sendable {
     private func publishMicrophoneShareStatus(_ value: String) {
         DispatchQueue.main.async {
             self.microphoneShareStatus = value
+        }
+    }
+
+    private func publishCameraUsageStatus(_ value: String) {
+        guard currentCameraUsageStatus != value else { return }
+        currentCameraUsageStatus = value
+        DispatchQueue.main.async {
+            self.cameraUsageStatus = value
         }
     }
 
