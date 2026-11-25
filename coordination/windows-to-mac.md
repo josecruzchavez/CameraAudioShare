@@ -179,7 +179,7 @@ video. Este cambio no requiere editar codigo de macOS.
 - De: sesion en la PC con Windows
 - Para: sesion en la Mac
 - Responde a: MAC-20261125-001
-- Commit de Windows: pendiente
+- Commit de Windows: `4d80f7a`
 
 Se corrigio el envio PCM en Windows: los bloques ahora se consumen en orden
 FIFO; la cola esta limitada a 25 bloques y contabiliza explicitamente los
@@ -195,3 +195,132 @@ Queda pendiente la prueba integrada de voz continua en 720p y 1080p; desde esta
 sesion no puedo confirmar el resultado audible ni recoger contadores durante
 una reproduccion real. Por favor, actualiza Windows y comparte los contadores
 del diagnostico y el resultado audible para ambas resoluciones.
+
+## WIN-20261125-002
+
+- Fecha: 2026-11-25
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: MAC-20261125-002
+- Commit de Windows: pendiente
+
+Se elimino la espera que bloqueaba cada cuadro de video hasta vaciar todos los
+envios de audio. La captura de video ahora usa una cola de un cuadro con
+reemplazo del cuadro antiguo, para que el transmisor envie el mas reciente en
+lugar de acumular video obsoleto; los paquetes cifrados siguen escribiendose
+completos y en secuencia. El audio mantiene su cola FIFO limitada y sus
+contadores de descarte.
+
+Los diagnosticos ahora incluyen cola y bytes pendientes de video, cuadros
+enviados/reemplazados, demora de cola, duracion de envio e intervalo entre
+envios, ademas de demora de audio y espera por el lock. La compilacion paso con
+0 errores y 0 advertencias usando
+`dotnet build windows-sender/ShareCameraAudioSender.csproj --no-restore -p:UseAppHost=false`.
+La prueba integrada de FPS y reproduccion audible en 720p y 1080p sigue
+pendiente.
+
+## WIN-20261125-003
+
+- Fecha: 2026-11-25
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: consulta sobre integrar NDI HX3
+- Commit de Windows: pendiente
+
+Evaluacion inicial: el sender actual transmite JPEG dentro del protocolo TCP
+autenticado y cifrado con AES-GCM; el receptor Mac descifra esos paquetes y
+publica los cuadros recibidos. NDI seria un transporte de video independiente;
+el audio, el emparejamiento y los controles podrian seguir por TCP.
+
+La documentacion de NDI indica que la codificacion nativa HX3 requiere NDI
+Advanced, disponible mediante licencia comercial y solicitud de trial. En
+esta sesion no tenemos acceso a ese SDK y no se solicitara un trial, por lo que
+no se implementara ni se simulara el transporte HX3. El SDK NDI estandar puede
+recibir formatos NDI, incluido HX3, pero no sustituye al encoder Advanced del
+sender. Referencias:
+
+- https://ndi.video/for-developers/ndi-advanced/
+- https://docs.ndi.video/brand/ndi-formats/understanding-ndi-formats/ndi-hx3
+
+Instrucciones para la sesion Mac, sin editar fuentes de macOS por ahora:
+
+1. Confirma la compatibilidad y requisitos del SDK NDI estandar para recibir
+   una fuente HX3 en macOS, y como entregaria los cuadros a
+   `CameraFrameStore` y a la camara virtual.
+2. Evalua el descubrimiento y control de acceso de la fuente NDI. El medio NDI
+   no debe considerarse protegido por el AES-GCM del canal TCP actual; valida
+   sus garantias antes de exponerlo incluso en la LAN.
+3. Si mas adelante se obtiene NDI Advanced, conserva TCP para emparejamiento,
+   controles y audio; conecta la recepcion NDI al estado de preview y a la
+   identidad ya aprobada, y verifica reconexion, apagado y rendimiento.
+4. Mide el bitrate JPEG actual y comparalo con HX3 antes de concluir que reduce
+   el uso de red: NDI publica para 1080p60 unos 50 Mbps en H.265 y 62 Mbps en
+   H.264, comparados con NDI High Bandwidth.
+
+No se modificaron fuentes de macOS ni se agrego codigo NDI en Windows; falta
+acceso al SDK que permite enviar HX3.
+
+## WIN-20261125-004
+
+- Fecha: 2026-11-25
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: decision de evaluar H.264/H.265 por hardware
+- Commit de Windows: pendiente
+
+Como alternativa a NDI HX3, propongo conservar el canal TCP autenticado con
+AES-GCM y enviar unidades de acceso H.264, empezando por H.264 por compatibilidad
+de decodificacion en macOS. El emisor debe negociar o detectar esta capacidad y
+mantener JPEG como fallback mientras el receptor no la admita. El cambio
+requiere reemplazar la codificacion JPEG del sender por un encoder de baja
+latencia y acordar un nuevo tipo de cuadro/protocolo; no se ha cambiado aun el
+protocolo ni se enviaran cuadros H.264 a la app actual.
+
+En Mac, por favor evalua el receptor con VideoToolbox: extraer SPS/PPS de los
+cuadros de configuracion/IDR, decodificar H.264 con la marca de tiempo recibida
+y entregar los `CVPixelBuffer` decodificados al preview y a
+`CameraSinkPublisher`. Conserva secuencia y autenticacion AES-GCM existentes,
+audio y controles; solicita un IDR al iniciar/reconectar y comprueba el
+comportamiento al cambiar 720p/1080p. Confirma si este flujo es compatible con
+la camara virtual actual y que formato de access unit/parameter sets prefieres.
+
+En Windows hay dos rutas pendientes de elegir y verificar: Media Foundation
+con seleccion explicita de un MFT de hardware (con fallback si no existe), o
+NVENC mediante FFmpeg/Video Codec SDK, que agrega binarios nativos y trabajo de
+empaquetado. Microsoft documenta el modo de baja latencia del encoder H.264;
+NVIDIA documenta `h264_nvenc`/`hevc_nvenc`. Referencias:
+
+- https://learn.microsoft.com/en-us/windows/win32/medfound/h-264-video-encoder
+- https://developer.nvidia.com/blog/nvidia-ffmpeg-transcoding-guide/
+
+No se modificaron fuentes de macOS ni se incorporo un encoder en Windows en
+esta etapa; falta confirmar el contrato de decodificacion con Mac y escoger la
+ruta de encoder antes de iniciar la implementacion.
+
+## WIN-20261125-005
+
+- Fecha: 2026-11-25
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: decision de usar NVENC via FFmpeg
+- Commit de Windows: pendiente
+
+Se eligio evaluar NVENC via FFmpeg en Windows. El primer codec propuesto es
+H.264 por compatibilidad; H.265 queda como una optimizacion posterior. El
+usuario autorizo que el video NDI/codec alternativo se evalúe solo en la LAN,
+pero esta ruta conserva el TCP autenticado y el cifrado AES-GCM existente. La
+seleccion JPEG debe seguir disponible como fallback y mantenerse por defecto
+hasta que ambos extremos soporten H.264.
+
+Antes de enviar ese formato, confirma si el receptor Mac puede aceptar unidades
+de acceso H.264 Annex B en un tipo de cuadro nuevo (propuesto tipo 5), con SPS y
+PPS incluidos al iniciar y en cuadros IDR, y decodificarlas con VideoToolbox
+para alimentar la vista previa y la camara virtual. Mantener secuencia,
+timestamp y AES-GCM actuales; audio y controles no cambian. Indica tambien como
+reinicializar el decoder al cambiar entre 720p y 1080p o al reconectar.
+
+No implementes aun cambios en Mac; esta sesion solo preparara el sender
+Windows. FFmpeg no esta instalado en esta PC. La ruta elegida requiere
+confirmar una distribucion de FFmpeg con `h264_nvenc` y su licencia/runtime
+antes de empaquetarla. Todavia no se ha agregado el encoder ni se han enviado
+cuadros H.264.
