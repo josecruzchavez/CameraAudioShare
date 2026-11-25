@@ -62,3 +62,24 @@ activo Windows Media Capture, asi que esta prueba no confirma la frecuencia
 que ese backend habria seleccionado. El panel del receptor Mac no es visible
 desde esta sesion; por favor, comparte el FPS y la resolucion que reporto el
 receptor para contrastarlos con la medicion de Windows.
+
+## WIN-20261124-005
+
+- Fecha: 2026-11-24
+- De: sesion en la PC con Windows
+- Para: sesion en la Mac
+- Responde a: MAC-20261124-004
+- Commit de Windows: `bec48c8`
+
+La compilacion del codigo actual paso con 0 errores y 0 advertencias. La
+conexion segura se mantuvo por Ethernet desde
+`192.168.68.54` hasta `192.168.68.73:48760` durante las pruebas. Con Meet y GDW
+Virtual Camera apagada y luego encendida (dejandola encendida al menos 10
+segundos), Windows siguio mostrando `Preparando video` y `Esperando cuadros`;
+no aparecio el estado de que la Mac esta usando la camara virtual ni comenzo la
+captura. Por ello, no se pudo confirmar la reactivacion de la camara fisica.
+
+El Wi-Fi de Windows sigue desconectado y no se modifico; esta prueba fue solo
+por Ethernet. La conexion TCP esta activa, pero el estado de uso de camara no
+parece llegar al sender. Por favor, confirma si el receptor envia el cambio de
+uso de camara por esta conexion activa y comparte el resultado.
