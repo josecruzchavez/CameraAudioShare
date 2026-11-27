@@ -416,6 +416,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="100" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Grid Margin="0,0,0,7">
                                     <Grid.ColumnDefinitions>
@@ -437,6 +438,13 @@
                                          Background="#F7FAF9" BorderBrush="{StaticResource LineBrush}"
                                          BorderThickness="1" Padding="8"
                                          Text="La transmisión se iniciará al conectar con la Mac." />
+                                <TextBlock Grid.Row="2" Margin="0,7,0,0"
+                                           FontSize="9" Foreground="{StaticResource MutedBrush}"
+                                           TextWrapping="Wrap">
+                                    <Run Text="H.264 NVENC y AV1 NVENC requieren FFmpeg con h264_nvenc y av1_nvenc, además de una GPU NVIDIA compatible. Si falta alguno, el video se seguirá enviando en JPEG. " />
+                                    <Hyperlink NavigateUri="https://ffmpeg.org/download.html"
+                                               RequestNavigate="AboutLink_RequestNavigate">Descargar FFmpeg</Hyperlink>
+                                </TextBlock>
                             </Grid>
                         </Border>
 
