@@ -53,9 +53,9 @@ la búsqueda.
 
 La conexión segura por sí sola no inicia el video: la captura y transmisión de
 cámara dependen del estado de la vista previa, no de que Meet active GDW Virtual
-Camera. El selector de resolución permite enviar 720p (1280 × 720) o
-1080p (1920 × 1080, opción predeterminada) a 60 cuadros por segundo. JPEG es
-la codificación predeterminada. H.264 NVENC y AV1 NVENC son opciones por
+Camera. El selector de resolución permite enviar 720p (1280 × 720, opción
+predeterminada) o 1080p (1920 × 1080) a 60 cuadros por segundo. JPEG es la
+codificación predeterminada. H.264 NVENC y AV1 NVENC son opciones por
 hardware que requieren FFmpeg y una GPU NVIDIA compatible; `ffmpeg.exe` debe
 incluir `h264_nvenc` y `av1_nvenc`, y estar disponible en `PATH`, junto a la app
 o mediante `GDW_FFMPEG_PATH`. No se incluye FFmpeg en el paquete.

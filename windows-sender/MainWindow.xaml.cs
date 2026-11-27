@@ -169,8 +169,8 @@ public partial class MainWindow : System.Windows.Window
             settings = JsonSerializer.Deserialize<SenderSettings>(File.ReadAllText(settingsPath)) ?? new();
             if (!Enum.IsDefined(typeof(VideoResolution), settings.VideoResolution))
             {
-                settings.VideoResolution = VideoResolution.FullHd1080p;
-                settingsWarning = "La resolución guardada no era válida; se restauró 1080p.";
+                settings.VideoResolution = VideoResolution.Hd720p;
+                settingsWarning = "La resolución guardada no era válida; se restauró 720p.";
             }
             if (!Enum.IsDefined(typeof(VideoEncoding), settings.VideoEncoding))
             {
@@ -258,6 +258,17 @@ public partial class MainWindow : System.Windows.Window
         RestartCaptureForCurrentSelection();
     }
 
+    private void RestartAudioButton_Click(object sender, System.Windows.RoutedEventArgs e)
+    {
+        if (mediaCapture is null)
+        {
+            MediaStatusText.Text = "No hay una captura activa de audio para reiniciar.";
+            return;
+        }
+
+        mediaCapture.RestartAudioCapture();
+    }
+
     private void CopyDiagnostics_Click(object sender, System.Windows.RoutedEventArgs e)
     {
         var diagnostics = string.Join(
@@ -274,6 +285,27 @@ public partial class MainWindow : System.Windows.Window
             exception is ExternalException or InvalidOperationException or ThreadStateException)
         {
             StatusText.Text = $"No se pudieron copiar los mensajes: {exception.Message}";
+        }
+    }
+
+    private void AboutLink_RequestNavigate(
+        object sender,
+        System.Windows.Navigation.RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = e.Uri.AbsoluteUri,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception) when (
+            exception is System.ComponentModel.Win32Exception or InvalidOperationException
+                or System.Security.SecurityException)
+        {
+            StatusText.Text = $"No se pudo abrir el enlace: {exception.Message}";
         }
     }
 
@@ -340,7 +372,7 @@ public partial class MainWindow : System.Windows.Window
         {
             CameraPreviewImage.Source = null;
             CameraPreviewImage.Visibility = Visibility.Collapsed;
-            CameraPreviewPlaceholder.Text = "La vista previa está apagada";
+            CameraPreviewPlaceholder.Text = "La vista previa está apagada. Actívala para que la Mac reciba la señal de cámara.";
             CameraPreviewPlaceholder.Visibility = Visibility.Visible;
         }
 
@@ -910,7 +942,7 @@ public partial class MainWindow : System.Windows.Window
         public string? CameraName { get; set; }
         public int? MicrophoneIndex { get; set; }
         public string? MicrophoneName { get; set; }
-        public VideoResolution VideoResolution { get; set; } = VideoResolution.FullHd1080p;
+        public VideoResolution VideoResolution { get; set; } = VideoResolution.Hd720p;
         public VideoEncoding VideoEncoding { get; set; } = VideoEncoding.Jpeg;
         public string? TrustedReceiverPublicKey { get; set; }
     }

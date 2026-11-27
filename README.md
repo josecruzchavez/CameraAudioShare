@@ -22,6 +22,10 @@ muestra una vista previa, además de confirmar la recepción de audio. Los
 dispositivos virtuales de cámara y micrófono de macOS siguen pendientes: mostrar
 los medios en la app no los hace
 seleccionables en otras aplicaciones.
+Si el audio deja de escucharse durante una sesión, el botón «Reiniciar audio» en
+Windows vuelve a abrir la captura del micrófono sin reiniciar la cámara. Los
+contadores de audio y video del diagnóstico de Windows vuelven a cero después
+de 999.
 
 ## Requisitos para el producto final
 

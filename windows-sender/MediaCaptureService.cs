@@ -27,6 +27,7 @@ internal sealed class MediaCaptureService : IDisposable
     private const int AudioBitsPerSample = 16;
     private const int AudioBufferMilliseconds = 20;
     private const int AudioChunkCapacity = 25;
+    private const long DiagnosticCounterCycle = 1_000;
     private const int BlackFramesBeforeProfileSwitch = 90;
     private const int VideoFrameRate = 60;
     private static readonly TimeSpan VideoFrameInterval =
@@ -42,6 +43,7 @@ internal sealed class MediaCaptureService : IDisposable
     private readonly CancellationTokenSource cancellation = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly object statusLock = new();
+    private readonly object audioCaptureLock = new();
     private readonly byte[] fallbackFrame;
     private readonly Channel<CapturedVideoFrame> outgoingVideoFrames;
     private readonly HashSet<int> blackCameraProfiles = new();
@@ -77,6 +79,7 @@ internal sealed class MediaCaptureService : IDisposable
     private string currentVideoEncodingStatus;
     private string? windowsCaptureError;
     private string? directShowCaptureError;
+    private CancellationTokenSource? activeAudioAttemptCancellation;
 
     private readonly record struct AudioChunk(byte[] Samples, long CapturedTimestamp);
     public MediaCaptureService(
@@ -155,6 +158,22 @@ internal sealed class MediaCaptureService : IDisposable
         }
 
         CaptureMetricsChanged?.Invoke(enabled ? "Esperando cuadros..." : "Vista previa apagada.");
+    }
+
+    public void RestartAudioCapture()
+    {
+        lock (audioCaptureLock)
+        {
+            if (activeAudioAttemptCancellation is null)
+            {
+                SetAudioStatus("No hay una captura activa de micrófono para reiniciar.");
+                return;
+            }
+
+            activeAudioAttemptCancellation.Cancel();
+        }
+
+        SetAudioStatus("Reiniciando la captura del micrófono...");
     }
 
     public void Dispose()
@@ -558,8 +577,16 @@ internal sealed class MediaCaptureService : IDisposable
                 _ => Interlocked.Increment(ref audioDroppedBlocks));
             var stopped = new TaskCompletionSource<Exception?>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
+            using var attemptCancellation =
+                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            lock (audioCaptureLock)
+            {
+                activeAudioAttemptCancellation = attemptCancellation;
+            }
+
             WaveInEvent? input = null;
             var retryAfterSilence = false;
+            var restartRequested = false;
             try
             {
                 input = new WaveInEvent
@@ -593,7 +620,7 @@ internal sealed class MediaCaptureService : IDisposable
                     ? "Micrófono activo; midiendo nivel local."
                     : "Capturando y enviando audio.");
 
-                while (await chunks.Reader.WaitToReadAsync(cancellationToken))
+                while (await chunks.Reader.WaitToReadAsync(attemptCancellation.Token))
                 {
                     while (chunks.Reader.TryRead(out var chunk))
                     {
@@ -635,29 +662,53 @@ internal sealed class MediaCaptureService : IDisposable
                 SetAudioStatus($"Se detuvo el envío de audio: {exception.Message}");
                 return;
             }
+            catch (OperationCanceledException) when (
+                !cancellationToken.IsCancellationRequested &&
+                attemptCancellation.IsCancellationRequested)
+            {
+                restartRequested = true;
+                PublishAudioLevel(0);
+            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 return;
             }
             finally
             {
-                if (input is not null)
+                try
                 {
-                    try
+                    if (input is not null)
                     {
-                        input.StopRecording();
+                        try
+                        {
+                            input.StopRecording();
+                        }
+                        catch (MmException exception)
+                        {
+                            SetAudioStatus($"No se pudo detener el micrófono: {exception.Message}");
+                        }
+                        input.Dispose();
                     }
-                    catch (MmException exception)
+                }
+                finally
+                {
+                    lock (audioCaptureLock)
                     {
-                        SetAudioStatus($"No se pudo detener el micrófono: {exception.Message}");
+                        if (ReferenceEquals(activeAudioAttemptCancellation, attemptCancellation))
+                        {
+                            activeAudioAttemptCancellation = null;
+                        }
                     }
-                    input.Dispose();
                 }
             }
 
             if (!cancellationToken.IsCancellationRequested)
             {
-                if (retryAfterSilence)
+                if (restartRequested)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+                }
+                else if (retryAfterSilence)
                 {
                     await SendSilenceForRetryAsync(silence, cancellationToken);
                 }
@@ -866,11 +917,14 @@ internal sealed class MediaCaptureService : IDisposable
         lock (statusLock)
         {
             audioDiagnosticsStatus =
-                $"Audio: {captured} capturados / {sent} enviados / {dropped} descartados; " +
+                $"Audio: {WrapDiagnosticCounter(captured)} capturados / " +
+                $"{WrapDiagnosticCounter(sent)} enviados / " +
+                $"{WrapDiagnosticCounter(dropped)} descartados; " +
                 $"cola {currentAudioQueueDepth}/{AudioChunkCapacity}, demora {averageQueueDelayMs:0.0}/" +
                 $"{maxQueueDelayMs:0.0} ms media/máx.; espera lock {lastLockWaitMs:0.0}/" +
-                $"{maxLockWaitMs:0.0} ms últ./máx.; video {videoSent} enviados / " +
-                $"{videoDropped} reemplazados ({currentVideoEncodingStatus}); " +
+                $"{maxLockWaitMs:0.0} ms últ./máx.; video " +
+                $"{WrapDiagnosticCounter(videoSent)} enviados / " +
+                $"{WrapDiagnosticCounter(videoDropped)} reemplazados ({currentVideoEncodingStatus}); " +
                 $"pendiente {pendingVideoBytes:N0} B; " +
                 $"cola {lastVideoQueueDelayMs:0.0}/{maxVideoQueueDelayMs:0.0} ms; " +
                 $"envío {lastVideoSendMs:0.0}/{maxVideoSendMs:0.0} ms; " +
@@ -878,6 +932,8 @@ internal sealed class MediaCaptureService : IDisposable
             PublishCombinedStatusLocked();
         }
     }
+
+    private static long WrapDiagnosticCounter(long value) => value % DiagnosticCounterCycle;
 
     private void RecordAudioQueueDelay(TimeSpan delay)
     {
