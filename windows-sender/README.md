@@ -60,9 +60,9 @@ hardware que requieren FFmpeg y una GPU NVIDIA compatible; `ffmpeg.exe` debe
 incluir `h264_nvenc` y `av1_nvenc`, y estar disponible en `PATH`, junto a la app
 o mediante `GDW_FFMPEG_PATH`. No se incluye FFmpeg en el paquete.
 H.264 usa el tipo de cuadro 5 y AV1 el tipo 6 dentro del mismo canal TCP
-autenticado y cifrado con AES-GCM. El receptor Mac debe implementar el tipo
-seleccionado antes de usarlo. AV1 se transmite como un cuadro OBU por mensaje,
-sin la cabecera IVF ni su cabecera de cuadro. Si FFmpeg o NVENC no puede iniciar,
+autenticado y cifrado con AES-GCM; el receptor Mac decodifica ambos formatos.
+AV1 se transmite como un cuadro OBU por mensaje, sin la cabecera IVF ni su
+cabecera de cuadro. Si FFmpeg o NVENC no puede iniciar,
 el emisor informa el error y continúa con JPEG. La resolución y codificación
 elegidas se conservan en los ajustes. Si la cámara
 no admite el modo de captura elegido, se selecciona el formato disponible más
@@ -83,5 +83,8 @@ aparecen en la enumeración de Media Capture. Si ambas rutas no están disponibl
 recurre a OpenCV y prueba DirectShow y Media Foundation con los formatos
 predeterminado, MJPG y YUY2.
 
-Esta etapa aún no instala dispositivos virtuales en macOS, por lo que la cámara
-y el micrófono todavía no aparecen como opciones en Zoom, FaceTime u otras apps.
+La app receptora de macOS publica la señal como GDW Virtual Camera y GDW Virtual
+Microphone. Son dispositivos independientes y se pueden seleccionar juntos o
+por separado en Zoom, FaceTime y otras aplicaciones. Consulta
+[`macos-receiver/README.md`](../macos-receiver/README.md) para instalarlos y
+activarlos.

@@ -86,9 +86,31 @@ private struct ReceiverView: View {
     @AppStorage("showCameraPreview") private var isPreviewVisible = true
     @AppStorage("cameraMirrorHorizontally") private var mirrorHorizontally = false
     @AppStorage("cameraMirrorVertically") private var mirrorVertically = false
+    @State private var isAboutPresented = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Text("GDW Share Camera + Audio")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    isAboutPresented = true
+                } label: {
+                    Image(systemName: "info.circle")
+                }
+                .buttonStyle(.plain)
+                .help("Acerca de GDW Share Camera + Audio")
+                .accessibilityLabel("Acerca de")
+
+                Link(destination: URL(string: "https://www.paypal.com/paypalme/gestiondigitalweb")!) {
+                    Image(systemName: "heart")
+                }
+                .buttonStyle(.plain)
+                .help("Donaciones")
+                .accessibilityLabel("Donar")
+            }
+
             HStack(spacing: 8) {
                 Circle()
                     .fill(connectionColor)
@@ -119,8 +141,14 @@ private struct ReceiverView: View {
                         VStack(spacing: 8) {
                             Image(systemName: isPreviewVisible ? "video" : "video.slash")
                                 .font(.system(size: 30))
-                            Text(isPreviewVisible ? "Esperando señal de Windows" : "Cámara apagada")
+                            Text(
+                                isPreviewVisible
+                                    ? "Esperando señal de Windows"
+                                    : "Cámara apagada. Activa la vista previa para enviar video a la cámara virtual de Mac."
+                            )
                                 .font(.caption)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 8)
                         }
                         .foregroundStyle(.secondary)
                     }
@@ -133,6 +161,11 @@ private struct ReceiverView: View {
             }
             .buttonStyle(.plain)
             .help("Enciende o apaga la vista previa de la cámara en Windows")
+
+            Text("Mantén activa la vista previa para transmitir video a la cámara virtual.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             HStack {
                 Text(
@@ -157,10 +190,12 @@ private struct ReceiverView: View {
 
             HStack(spacing: 8) {
                 Text("Nivel de audio")
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                ProgressView(value: receiver.receivedAudioLevel)
+                ProgressView(value: sqrt(receiver.receivedAudioLevel))
                     .tint(receiver.receivedAudioLevel > 0.02 ? .green : .secondary)
+                    .controlSize(.regular)
+                    .frame(height: 10)
             }
 
             Menu {
@@ -224,6 +259,9 @@ private struct ReceiverView: View {
         .padding(10)
         .transaction { transaction in
             transaction.animation = nil
+        }
+        .sheet(isPresented: $isAboutPresented) {
+            AboutView()
         }
         .onAppear {
             applyCameraImageReflection()

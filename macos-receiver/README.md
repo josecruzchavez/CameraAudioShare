@@ -56,23 +56,27 @@ desde una copia instalada directamente en `/Applications`. Abre
 `/Applications/GDW-ShareCameraAudio.app`.
 
 La aplicación se ejecuta desde la barra de menús. Cerrar el panel con **×**
-solo lo oculta; **Salir de GDW-ShareCameraAudio** termina el proceso receptor.
-Por ahora, al salir se detiene la recepción de medios aunque la extensión de
-cámara ya esté instalada. Un servicio receptor independiente para seguir
-recibiendo cuando la interfaz se cierre todavía no está implementado. El
-interruptor **Iniciar al iniciar sesión** registra o quita la app de los ítems
-de inicio de sesión; macOS puede pedir que se autorice en Configuración del
-Sistema > General > Ítems de inicio.
+solo lo oculta; **Salir de GDW-ShareCameraAudio** termina el proceso receptor y
+detiene la publicación de medios. El interruptor **Iniciar al iniciar sesión**
+registra o quita la app de los ítems de inicio de sesión; macOS puede pedir que
+se autorice en Configuración del Sistema > General > Ítems de inicio.
 
 Al hacer clic en el icono se muestran el estado de conexión, la vista previa
 recibida, los contadores de video/audio y el interruptor de inicio de sesión.
 También se muestran las dimensiones reales del video JPEG/H.264/AV1 decodificado,
 los FPS recibidos en ventanas de un segundo y la resolución recibida desde
 Windows.
+Los iconos de información y donaciones en la parte superior abren el panel
+«Acerca de» y la página de PayPal, respectivamente.
 La decodificación AV1 requiere compatibilidad de VideoToolbox en el hardware y
 macOS; se verificó disponible en una MacBook Pro M5 Pro con macOS 27.2.1.
 El estado distingue entre sin conexión, conectando, conectado sin señal y
 recepción activa.
+
+La vista previa de cámara debe permanecer activa para que Windows envíe video a
+la cámara virtual de Mac. Al apagarla, se detiene el video; la transmisión del
+micrófono continúa de forma independiente. La vista previa se controla desde
+Mac y se sincroniza con Windows.
 
 El receptor anuncia su servicio automáticamente en la red local y escucha
 conexiones seguras en el puerto TCP 48760. macOS puede pedir permiso de red
@@ -85,21 +89,28 @@ El target de cámara CoreMediaIO admite video BGRA de 1280 × 720 y 1920 × 1080
 60 fps. La cámara virtual selecciona automáticamente 720p o 1080p según las
 dimensiones recibidas desde Windows y escala los cuadros a ese formato. Si la
 aplicación que usa la cámara no renegocia el cambio en vivo, detén e inicia de
-nuevo la cámara en esa aplicación. El emisor solicita Full HD a 60 fps y usa el
-formato disponible más cercano si la cámara no admite esa combinación. La salida
-virtual se mantiene a 60 fps; una fuente de menor frecuencia repetirá cuadros,
-sin crear detalle ni fluidez real.
-El receptor comparte los JPEG mediante el App Group
+nuevo la cámara en esa aplicación. La salida virtual se mantiene a 60 fps; una
+fuente de menor frecuencia repetirá cuadros, sin crear detalle ni fluidez real.
+La cámara virtual se instala dentro de la app y macOS solicita su activación al
+abrirla desde `/Applications`; si pide autorización, apruébala en Configuración
+del Sistema. El estado de la extensión aparece en «Administración de cámara».
+El receptor comparte los cuadros mediante el App Group
 `$(TeamIdentifierPrefix)com.gdw.sharecameraudio`. El nombre Mach de la
 extensión es el prefijo de equipo seguido del Bundle ID completo de la
 extensión, y queda bajo el prefijo del App Group como requiere CoreMediaIO.
-El paquete firmado
-usa los entitlements de App Group y System Extension; todavía falta autorizar
-la extensión en macOS y verificarla en Zoom, FaceTime u otras apps. El botón
-**Activar cámara virtual** informa el resultado de la solicitud.
-El interruptor **Mostrar vista previa** solo oculta la imagen en la interfaz;
-la recepción y publicación de medios continúa.
 
-El micrófono virtual sigue pendiente. Actualmente el receptor cuenta los
-bloques PCM recibidos, pero no los presenta como un dispositivo de audio del
-sistema.
+El micrófono virtual es un dispositivo HAL independiente que publica el audio
+PCM mono de 48 kHz y 16 bits recibido desde Windows. El paquete incluye el
+controlador; instálalo después de copiar la app a `/Applications`:
+
+```sh
+sh install-virtual-microphone.sh
+```
+
+El instalador solicita permisos de administrador y copia el controlador a
+`/Library/Audio/Plug-Ins/HAL`. Reinicia Core Audio o la Mac para que aparezca
+**GDW Virtual Microphone** en las aplicaciones. La cámara virtual y el
+micrófono virtual se pueden usar juntos o seleccionar por separado.
+
+La sincronización de reproducción entre audio y video no está implementada;
+cada dispositivo virtual recibe su medio de forma independiente.

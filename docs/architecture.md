@@ -1,4 +1,4 @@
-# Arquitectura inicial
+# Arquitectura y estado actual
 
 ## Requisitos de la aplicación
 
@@ -13,33 +13,35 @@
 - Si no hay micrófono, se debe enviar silencio y reanudar automáticamente el
   audio al reconectarlo.
 
-La implementación actual permite capturar y transmitir video y audio desde
-Windows, emparejar los equipos de forma autenticada y recibir los medios en
-macOS. El receptor de macOS vive en la barra de menús, puede registrarse para
-abrir al iniciar sesión y muestra la vista previa y los contadores de recepción.
-Todavía no publica una cámara ni un micrófono seleccionables por otras apps.
+La implementación permite capturar y transmitir video y audio desde Windows,
+emparejar los equipos de forma autenticada y recibir los medios en macOS. El
+receptor decodifica JPEG, H.264 y AV1, y publica video y audio mediante una
+cámara virtual CoreMediaIO y un micrófono virtual HAL. Ambos dispositivos son
+independientes y pueden seleccionarse juntos o por separado en otras apps. La
+vista previa activa el envío de video; el audio se transmite por separado.
 
 ## Flujo
 
 1. En Windows, el usuario selecciona una cámara y un micrófono disponibles.
 2. El emisor captura video y audio, y los transmite por la red local.
-3. En macOS, el receptor valida la sesión y entrega los medios a los
-   componentes virtuales.
-4. Otras aplicaciones de la Mac seleccionan esos componentes como cámara y
-   micrófono normales.
+3. En macOS, el receptor valida la sesión y entrega el video y el audio a sus
+   respectivos dispositivos virtuales.
+4. Otras aplicaciones de la Mac seleccionan la cámara virtual, el micrófono
+   virtual o ambos, según sus necesidades.
 
 ## Componentes
 
 - **Emisor Windows:** interfaz de selección, captura de cámara/micrófono,
   emparejamiento y transporte.
 - **Receptor macOS:** app residente de barra de menús, inicio de sesión
-  opcional, interfaz de estado y receptor de medios.
-- **Cámara virtual macOS:** target CoreMediaIO implementado para publicar los
-  cuadros compartidos por App Group; firma, activación y pruebas de integración
-  pendientes.
-- **Micrófono virtual macOS:** dispositivo de audio virtual mediante el
-  mecanismo de Audio Server Plug-in y DriverKit compatible con la versión de
-  macOS objetivo (pendiente).
+  opcional, interfaz de estado y recepción autenticada de medios.
+- **Cámara virtual macOS:** extensión CoreMediaIO que publica video BGRA a
+  720p/1080p y 60 fps; la app solicita su activación en macOS.
+- **Micrófono virtual macOS:** controlador HAL incluido en el paquete. El
+  instalador lo copia a `/Library/Audio/Plug-Ins/HAL`; publica audio PCM mono
+  de 48 kHz y 16 bits.
+- **Vista previa:** controla el envío de video a la cámara virtual; apagarla
+  detiene el video sin afectar la transmisión de audio.
 
 Los controladores de cámara y audio se mantienen aislados del transporte para
 que la recepción y las pruebas de red no dependan del ciclo de instalación de
@@ -63,14 +65,13 @@ la lista de emisores confiables se almacenan con permisos de usuario.
 El transporte de medios usa tramas TCP con longitud, tipo, secuencia y timestamp
 monotónico en microsegundos. Cada trama se cifra y autentica con AES-GCM y la
 clave de sesión; el encabezado también se autentica. El límite de trama es 8 MiB.
-El emisor solicita video JPEG de 1920 × 1080 a 60 fps y audio PCM mono de
-48 kHz, 16 bits, en bloques de 20 ms. Si la cámara no admite ese modo, usa el
-formato compatible más cercano. Si no está disponible la cámara se envía una
-imagen genérica; si no está disponible el micrófono se envía silencio. macOS
-valida la secuencia y el tag de autenticación, muestra el video, conserva el
-contador total recibido y presenta la resolución JPEG real y los FPS medidos
-con una ventana móvil de un segundo. La sincronización de reproducción A/V aún
-no está implementada.
+El emisor envía video JPEG, H.264 o AV1 y audio PCM mono de 48 kHz, 16 bits, en
+bloques de 20 ms. Si la cámara no admite el modo solicitado, usa el formato
+compatible más cercano. Si no está disponible la cámara se envía una imagen
+genérica; si no está disponible el micrófono se envía silencio. macOS valida la
+secuencia y el tag de autenticación, decodifica el video y publica ambos medios
+en dispositivos virtuales independientes. La sincronización de reproducción A/V
+aún no está implementada.
 
 No enviar audio ni video en texto claro ni aceptar conexiones de equipos no
 aprobados. El emparejamiento no debe depender de exponer puertos a Internet.
@@ -82,13 +83,12 @@ aprobados. El emparejamiento no debe depender de exponer puertos a Internet.
 2. Enumerar y seleccionar dispositivos de captura en Windows (completo).
 3. Implementar el transporte cifrado de audio/video sobre la sesión emparejada
    (completo).
-4. Recibir y previsualizar medios en macOS (completo; sincronización A/V
-   pendiente).
-5. Completar firma, autorización y pruebas de integración de la extensión
-   virtual de cámara CoreMediaIO.
-6. Implementar, firmar, autorizar y probar el dispositivo virtual de audio.
-7. Completar la integración de medios con ambos dispositivos, empaquetar y
-   documentar la instalación en ambos equipos.
+4. Recibir, decodificar y previsualizar medios en macOS (completo; sincronización
+   A/V pendiente).
+5. Implementar e integrar la cámara virtual CoreMediaIO (completo).
+6. Implementar e integrar el micrófono virtual HAL (completo).
+7. Integrar, empaquetar y documentar la instalación de ambos dispositivos
+   virtuales (completo).
 
-El requisito de dispositivos seleccionables en otras apps de macOS se considera
-completo solo al terminar las etapas 5 y 6.
+La cámara y el micrófono virtuales aparecen como dispositivos independientes en
+las apps de macOS; la sincronización de reproducción A/V permanece pendiente.
