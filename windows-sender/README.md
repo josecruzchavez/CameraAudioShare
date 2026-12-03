@@ -21,7 +21,10 @@ dotnet run --project ShareCameraAudioSender.csproj
 
 La app enumera cámaras mediante OpenCvSharp y obtiene sus nombres desde
 DirectShow; los micrófonos se enumeran mediante NAudio. La selección y la
-identidad confiable de la Mac se guardan en `%AppData%\GDW\ShareCameraAudio\settings.json`.
+identidad confiable de la Mac se guardan en `%AppData%\GDW\ShareCameraAudio\settings.json`; los dispositivos elegidos se
+guardan automáticamente al cambiar la selección. Si cambia el índice de un
+dispositivo entre ejecuciones, la app intenta restaurarlo por su nombre cuando
+ese nombre es único.
 Si usas NVIDIA Broadcast, selecciona en la lista la cámara o el micrófono
 virtual de NVIDIA Broadcast para probar y transmitir la señal ya procesada.
 La vista previa de la cámara y el medidor muestran la misma captura local que

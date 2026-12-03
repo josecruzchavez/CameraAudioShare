@@ -108,10 +108,24 @@ public partial class MainWindow : System.Windows.Window
 
         try
         {
+            IReadOnlyDictionary<int, string> fullMicrophoneNames;
+            try
+            {
+                fullMicrophoneNames = MicrophoneDeviceNames.GetFullNames(WaveIn.DeviceCount);
+            }
+            catch (COMException exception)
+            {
+                fullMicrophoneNames = new Dictionary<int, string>();
+                errors.Add($"No se pudieron leer los nombres completos de los micrófonos: {exception.Message}");
+            }
+
             for (var index = 0; index < WaveIn.DeviceCount; index++)
             {
                 var capabilities = WaveIn.GetCapabilities(index);
-                microphones.Add(new CaptureDevice(index, capabilities.ProductName));
+                var name = fullMicrophoneNames.TryGetValue(index, out var fullName)
+                    ? fullName
+                    : capabilities.ProductName;
+                microphones.Add(new CaptureDevice(index, name));
             }
         }
         catch (MmException exception)
@@ -322,6 +336,25 @@ public partial class MainWindow : System.Windows.Window
                 VideoEncodingSelector.SelectedValue is VideoEncoding videoEncoding)
             {
                 settings.VideoEncoding = videoEncoding;
+            }
+            if ((ReferenceEquals(sender, CameraSelector) ||
+                 ReferenceEquals(sender, MicrophoneSelector)) &&
+                CameraSelector.SelectedItem is CaptureDevice camera &&
+                MicrophoneSelector.SelectedItem is CaptureDevice microphone)
+            {
+                settings.CameraIndex = camera.Index;
+                settings.CameraName = camera.Name;
+                settings.MicrophoneIndex = microphone.Index;
+                settings.MicrophoneName = microphone.Name;
+                try
+                {
+                    SaveSettings();
+                }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    StatusText.Text = $"No se pudo guardar la selección actual: {exception.Message}";
+                }
             }
 
             RestartCaptureForCurrentSelection();
@@ -927,9 +960,16 @@ public partial class MainWindow : System.Windows.Window
         int? savedIndex,
         string? savedName)
     {
-        return savedIndex is null || savedName is null
-            ? null
-            : devices.FirstOrDefault(device => device.Index == savedIndex && device.Name == savedName);
+        if (savedName is null)
+        {
+            return null;
+        }
+
+        var matches = devices
+            .Where(device => string.Equals(device.Name, savedName, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return matches.FirstOrDefault(device => device.Index == savedIndex)
+            ?? (matches.Length == 1 ? matches[0] : null);
     }
 
     public sealed class SenderSettings

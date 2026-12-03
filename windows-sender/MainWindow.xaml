@@ -329,9 +329,31 @@
                                     <TextBlock Text="DISPOSITIVO DE ENTRADA"
                                                Style="{StaticResource LabelStyle}" Margin="0,0,0,4" />
                                     <ComboBox x:Name="MicrophoneSelector"
-                                              DisplayMemberPath="Name"
                                               Style="{StaticResource DeviceSelectorStyle}"
-                                              SelectionChanged="CaptureDevice_SelectionChanged" />
+                                              Height="Auto"
+                                              MinHeight="32"
+                                              ToolTip="{Binding SelectedItem.Name, RelativeSource={RelativeSource Self}}"
+                                              SelectionChanged="CaptureDevice_SelectionChanged">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}"
+                                                           TextWrapping="Wrap"
+                                                           TextTrimming="None"
+                                                           MaxWidth="420" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                        <ComboBox.ItemContainerStyle>
+                                            <Style TargetType="ComboBoxItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                <Setter Property="ToolTip" Value="{Binding Name}" />
+                                            </Style>
+                                        </ComboBox.ItemContainerStyle>
+                                    </ComboBox>
+                                    <TextBlock Margin="2,4,0,0"
+                                               FontSize="10"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextWrapping="Wrap"
+                                               Text="{Binding SelectedItem.Name, ElementName=MicrophoneSelector}" />
                                 </StackPanel>
 
                                 <Grid Grid.Row="2" Margin="0,6,0,0">
