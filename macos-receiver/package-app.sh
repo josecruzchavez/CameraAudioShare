@@ -7,7 +7,7 @@ VIRTUAL_MICROPHONE_BUILD="build/VirtualMicrophone"
 cmake -S VirtualMicrophone -B "$VIRTUAL_MICROPHONE_BUILD" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$VIRTUAL_MICROPHONE_BUILD" --config Release
 VIRTUAL_MICROPHONE_PATH="$VIRTUAL_MICROPHONE_BUILD/GDWVirtualMicrophone.driver"
-APP_DIR="build/GDW-CamaraAudioShareReceiver.app"
+APP_DIR="build/GDW-CameraAudioShare.app"
 MENU_BAR_ASSETS="Resources/Assets.xcassets"
 CAMERA_PROJECT="ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtensions.xcodeproj"
 CAMERA_DERIVED_DATA="build/CameraExtensionDerivedData"
@@ -110,7 +110,7 @@ mkdir -p \
     "$APP_DIR/Contents/MacOS" \
     "$APP_DIR/Contents/Resources" \
     "$APP_DIR/Contents/Library/SystemExtensions"
-cp "$BIN_DIR/ShareCameraAudioReceiver" "$APP_DIR/Contents/MacOS/GDW-CamaraAudioShareReceiver"
+cp "$BIN_DIR/ShareCameraAudioReceiver" "$APP_DIR/Contents/MacOS/GDW-CameraAudioShare"
 cp Resources/Info.plist "$APP_DIR/Contents/Info.plist"
 cp Resources/GDW-ShareCameraAudio.icns "$APP_DIR/Contents/Resources/"
 cp -R "$CAMERA_EXTENSION_DIR/." "$APP_DIR/Contents/Library/SystemExtensions/"
@@ -122,7 +122,7 @@ xcrun actool \
     --minimum-deployment-target 13.0 \
     --target-device mac \
     "$MENU_BAR_ASSETS"
-chmod 755 "$APP_DIR/Contents/MacOS/GDW-CamaraAudioShareReceiver"
+chmod 755 "$APP_DIR/Contents/MacOS/GDW-CameraAudioShare"
 
 if [ -n "$SIGNING_TEAM" ]; then
     CAMERA_EXTENSION_PATH="$APP_DIR/Contents/Library/SystemExtensions/$CAMERA_EXTENSION_ID.systemextension"
@@ -163,7 +163,7 @@ else
     codesign --force --deep --sign - "$APP_DIR"
 fi
 
-ZIP_PATH="GDW-CamaraAudioShareReceiver-macOS.zip"
+ZIP_PATH="GDW-CameraAudioShare-macOS.zip"
 rm -f "$ZIP_PATH"
 ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
 

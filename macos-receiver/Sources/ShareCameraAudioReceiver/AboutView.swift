@@ -21,7 +21,7 @@ struct AboutView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("GDW-CamaraAudioShareReceiver")
+                        Text("GDW-CameraAudioShare")
                             .font(.title3.weight(.semibold))
                         Text("Recibe la cámara y el micrófono de Windows y publícalos en Mac como dispositivos virtuales independientes.")
                             .foregroundStyle(.secondary)

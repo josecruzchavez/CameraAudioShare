@@ -5,13 +5,13 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>es</string>
     <key>CFBundleExecutable</key>
-    <string>GDW-CamaraAudioShareReceiver</string>
+    <string>GDW-CameraAudioShare</string>
     <key>CFBundleIdentifier</key>
     <string>com.gdw.sharecameraaudio.receiver</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>GDW-CamaraAudioShareReceiver</string>
+    <string>GDW-CameraAudioShare</string>
     <key>CFBundleIconFile</key>
     <string>GDW-ShareCameraAudio.icns</string>
     <key>CFBundlePackageType</key>
@@ -25,16 +25,16 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>GDW-CamaraAudioShareReceiver busca y conecta con el emisor Windows en tu red local.</string>
+    <string>GDW-CameraAudioShare busca y conecta con el emisor Windows en tu red local.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_gdwsharecam._tcp</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>GDW-CamaraAudioShareReceiver entrega el video recibido a su cámara virtual para que otras apps puedan usarlo.</string>
+    <string>GDW-CameraAudioShare entrega el video recibido a su cámara virtual para que otras apps puedan usarlo.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>GDW-CamaraAudioShareReceiver entrega el audio recibido a su micrófono virtual para que otras apps puedan usarlo.</string>
+    <string>GDW-CameraAudioShare entrega el audio recibido a su micrófono virtual para que otras apps puedan usarlo.</string>
     <key>NSSystemExtensionUsageDescription</key>
-    <string>GDW-CamaraAudioShareReceiver instala una cámara virtual para usar el video recibido desde Windows en otras apps.</string>
+    <string>GDW-CameraAudioShare instala una cámara virtual para usar el video recibido desde Windows en otras apps.</string>
 </dict>
 </plist>

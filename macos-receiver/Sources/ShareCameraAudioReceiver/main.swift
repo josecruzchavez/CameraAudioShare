@@ -8,7 +8,7 @@ struct ShareCameraAudioReceiverApp: App {
     @StateObject private var cameraExtension = CameraExtensionManager()
 
     var body: some Scene {
-        MenuBarExtra("GDW-CamaraAudioShareReceiver", image: "GDWMenuBarIcon") {
+        MenuBarExtra("GDW-CameraAudioShare", image: "GDWMenuBarIcon") {
             ReceiverView(
                 receiver: receiver,
                 cameraExtension: cameraExtension
@@ -33,7 +33,7 @@ private final class CameraExtensionManager: NSObject, ObservableObject, @preconc
         let requiredDirectory = URL(fileURLWithPath: "/Applications", isDirectory: true)
             .resolvingSymlinksInPath()
         guard applicationDirectory == requiredDirectory else {
-            status = "Abre GDW-CamaraAudioShareReceiver desde /Applications para activar la cámara virtual."
+            status = "Abre GDW-CameraAudioShare desde /Applications para activar la cámara virtual."
             return
         }
 
@@ -91,7 +91,7 @@ private struct ReceiverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
-                Text("GDW-CamaraAudioShareReceiver")
+                Text("GDW-CameraAudioShare")
                     .font(.headline)
                 Spacer()
                 Menu {
@@ -133,7 +133,7 @@ private struct ReceiverView: View {
                     Image(systemName: "info.circle")
                 }
                 .buttonStyle(.plain)
-                .help("Acerca de GDW-CamaraAudioShareReceiver")
+                .help("Acerca de GDW-CameraAudioShare")
                 .accessibilityLabel("Acerca de")
 
                 Link(destination: URL(string: "https://www.paypal.com/paypalme/gestiondigitalweb")!) {

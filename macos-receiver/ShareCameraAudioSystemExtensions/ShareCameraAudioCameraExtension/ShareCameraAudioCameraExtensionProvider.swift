@@ -120,7 +120,7 @@ private final class CameraDeviceSource: NSObject, CMIOExtensionDeviceSource {
             result.transportType = kIOAudioDeviceTransportTypeVirtual
         }
         if properties.contains(.deviceModel) {
-            result.model = "GDW-CamaraAudioShareReceiver"
+            result.model = "GDW-CameraAudioShare"
         }
         return result
     }

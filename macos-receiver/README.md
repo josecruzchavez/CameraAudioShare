@@ -1,4 +1,4 @@
-# GDW-CamaraAudioShareReceiver para macOS
+# GDW-CameraAudioShare para macOS
 
 Aplicación nativa para macOS. Su alcance es emparejarse con el emisor Windows,
 recibir medios y publicarlos como cámara virtual y micrófono virtual.
@@ -55,13 +55,13 @@ notarización, espera el resultado, adjunta el ticket a la app y vuelve a crear
 el ZIP con el ticket incluido. El paquete no se considera listo si notarización,
 validación del ticket o evaluación de Gatekeeper fallan.
 
-La app que genera el script está en `build/GDW-CamaraAudioShareReceiver.app`; no la
+La app que genera el script está en `build/GDW-CameraAudioShare.app`; no la
 uses para activar la extensión. macOS solo permite solicitar la activación
 desde una copia instalada directamente en `/Applications`. Abre
-`/Applications/GDW-CamaraAudioShareReceiver.app`.
+`/Applications/GDW-CameraAudioShare.app`.
 
 La aplicación se ejecuta desde la barra de menús. Cerrar el panel con **×**
-solo lo oculta; **Salir de GDW-CamaraAudioShareReceiver** termina el proceso receptor y
+solo lo oculta; **Salir de GDW-CameraAudioShare** termina el proceso receptor y
 detiene la publicación de medios. El interruptor **Iniciar al iniciar sesión**
 registra o quita la app de los ítems de inicio de sesión; macOS puede pedir que
 se autorice en Configuración del Sistema > General > Ítems de inicio.
