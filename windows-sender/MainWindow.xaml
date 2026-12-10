@@ -30,9 +30,9 @@
         </Style>
 
         <Style x:Key="PrimaryButtonStyle" TargetType="Button">
-            <Setter Property="Height" Value="34" />
+            <Setter Property="Height" Value="28" />
             <Setter Property="MinWidth" Value="96" />
-            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Padding" Value="10,0" />
             <Setter Property="Foreground" Value="White" />
             <Setter Property="Background" Value="{StaticResource AccentDarkBrush}" />
             <Setter Property="BorderThickness" Value="0" />
@@ -44,7 +44,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="ButtonBorder"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="7">
+                                CornerRadius="6">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center"
                                               RecognizesAccessKey="True" />
@@ -78,7 +78,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="7">
+                                CornerRadius="6">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center"
                                               RecognizesAccessKey="True" />
@@ -94,6 +94,46 @@
                                 <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.45" />
                             </Trigger>
                         </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="MinWidth" Value="8" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track"
+                                   IsDirectionReversed="True"
+                                   Orientation="{TemplateBinding Orientation}">
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbBorder"
+                                                        Background="#AABDBD"
+                                                        CornerRadius="4"
+                                                        Margin="1" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbBorder"
+                                                                Property="Background" Value="#718B8B" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbBorder"
+                                                                Property="Background" Value="{StaticResource AccentDarkBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -231,7 +271,7 @@
                                     <Button x:Name="CameraPreviewButton" Grid.Column="1"
                                             Content="Ver vista previa"
                                             Style="{StaticResource SecondaryButtonStyle}"
-                                            Height="31" MinWidth="126"
+                                            Height="28" MinWidth="126"
                                             ToolTip="Mostrar u ocultar la vista previa; también puede controlarse desde Mac"
                                             Click="CameraPreviewButton_Click" />
                                 </Grid>
@@ -271,7 +311,9 @@
 
                                 <Border Grid.Row="3" Margin="0,7,0,0" CornerRadius="8"
                                         Background="#101E25" BorderBrush="#243A43"
-                                        BorderThickness="1">
+                                        BorderThickness="1" Cursor="Hand"
+                                        ToolTip="Haz clic para mostrar u ocultar la vista previa"
+                                        MouseLeftButtonUp="CameraPreviewSurface_MouseLeftButtonUp">
                                     <Grid>
                                         <Image x:Name="CameraPreviewImage" Stretch="Uniform"
                                                Visibility="Collapsed" />
@@ -320,7 +362,7 @@
                                     </StackPanel>
                                     <Button Grid.Column="1" Content="Reiniciar audio"
                                             Style="{StaticResource SecondaryButtonStyle}"
-                                            Height="31" MinWidth="120"
+                                            Height="28" MinWidth="120"
                                             ToolTip="Volver a abrir la captura del micrófono sin reiniciar la cámara"
                                             Click="RestartAudioButton_Click" />
                                 </Grid>
@@ -414,11 +456,11 @@
                                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                                         <Button Content="Cambiar Mac"
                                                 Style="{StaticResource SecondaryButtonStyle}"
-                                                Height="31" MinWidth="96" Margin="0,0,6,0"
+                                                Height="28" MinWidth="96" Margin="0,0,6,0"
                                                 Click="ChangeReceiver_Click" />
                                         <Button Content="Copiar mensajes"
                                                 Style="{StaticResource SecondaryButtonStyle}"
-                                                Height="31" MinWidth="112"
+                                                Height="28" MinWidth="112"
                                                 Click="CopyDiagnostics_Click" />
                                     </StackPanel>
                                 </Grid>
@@ -512,13 +554,16 @@
                                 <TextBlock Text="Cómo funciona"
                                            FontSize="12" FontWeight="Bold"
                                            Foreground="{StaticResource InkBrush}" />
-                                <TextBlock Text="1. Windows captura la cámara y el micrófono seleccionados."
+                                <TextBlock Text="1. Windows captura la cámara seleccionada y el dispositivo de entrada de audio elegido, que puede ser un micrófono o una mezcla virtual."
                                            TextWrapping="Wrap" FontSize="10"
                                            Foreground="#435A60" Margin="0,6,0,0" />
-                                <TextBlock Text="2. El emisor envía video y audio PCM mediante una conexión autenticada y cifrada en la red local."
+                                <TextBlock Text="2. La vista previa se activa o desactiva con el botón o haciendo clic en su panel; su estado controla el envío de video. El audio se captura y se reinicia por separado."
                                            TextWrapping="Wrap" FontSize="10"
                                            Foreground="#435A60" Margin="0,4,0,0" />
-                                <TextBlock Text="3. La aplicación receptora de Mac muestra la señal y la comparte con las cámaras y micrófonos virtuales instalados."
+                                <TextBlock Text="3. El emisor transmite video y audio PCM mediante una conexión autenticada y cifrada en la red local. Si el dispositivo de audio se interrumpe, intenta recuperar la captura."
+                                           TextWrapping="Wrap" FontSize="10"
+                                           Foreground="#435A60" Margin="0,4,0,0" />
+                                <TextBlock Text="4. La aplicación receptora de Mac muestra la señal y la comparte con las cámaras y micrófonos virtuales instalados."
                                            TextWrapping="Wrap" FontSize="10"
                                            Foreground="#435A60" Margin="0,4,0,0" />
                             </StackPanel>
@@ -546,25 +591,71 @@
 
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel Margin="12">
-                                <TextBlock Text="Enlaces"
+                                <TextBlock Text="Explora y conecta"
                                            FontSize="12" FontWeight="Bold"
-                                           Foreground="{StaticResource InkBrush}" Margin="0,0,0,6" />
-                                <TextBlock FontSize="10" Margin="0,2">
-                                    <Hyperlink NavigateUri="https://sharecam.gdw.mx"
-                                               RequestNavigate="AboutLink_RequestNavigate">Sitio del proyecto</Hyperlink>
-                                </TextBlock>
-                                <TextBlock FontSize="10" Margin="0,2">
-                                    <Hyperlink NavigateUri="https://josecruzchavez.com"
-                                               RequestNavigate="AboutLink_RequestNavigate">José Cruz Chávez</Hyperlink>
-                                </TextBlock>
-                                <TextBlock FontSize="10" Margin="0,2">
-                                    <Hyperlink NavigateUri="https://gdw.mx"
-                                               RequestNavigate="AboutLink_RequestNavigate">Desarrollos</Hyperlink>
-                                </TextBlock>
-                                <TextBlock FontSize="10" Margin="0,2">
-                                    <Hyperlink NavigateUri="https://www.paypal.com/paypalme/gestiondigitalweb"
-                                               RequestNavigate="AboutLink_RequestNavigate">Donaciones</Hyperlink>
-                                </TextBlock>
+                                           Foreground="{StaticResource InkBrush}" />
+                                <TextBlock Text="Más información sobre el proyecto y sus creadores."
+                                           FontSize="10" Foreground="{StaticResource MutedBrush}"
+                                           Margin="0,3,0,8" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="7" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Border Background="#F4F8F7" BorderBrush="{StaticResource LineBrush}"
+                                            BorderThickness="1" CornerRadius="7" Padding="9">
+                                        <StackPanel>
+                                            <TextBlock FontSize="11" FontWeight="SemiBold">
+                                                <Hyperlink NavigateUri="https://sharecam.gdw.mx"
+                                                           RequestNavigate="AboutLink_RequestNavigate">Sitio del proyecto  ↗</Hyperlink>
+                                            </TextBlock>
+                                            <TextBlock Text="sharecam.gdw.mx" FontSize="9"
+                                                       Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="2" Background="#F4F8F7"
+                                            BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                                            CornerRadius="7" Padding="9">
+                                        <StackPanel>
+                                            <TextBlock FontSize="11" FontWeight="SemiBold">
+                                                <Hyperlink NavigateUri="https://josecruzchavez.com"
+                                                           RequestNavigate="AboutLink_RequestNavigate">José Cruz Chávez  ↗</Hyperlink>
+                                            </TextBlock>
+                                            <TextBlock Text="josecruzchavez.com" FontSize="9"
+                                                       Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Row="2" Background="#F4F8F7"
+                                            BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                                            CornerRadius="7" Padding="9">
+                                        <StackPanel>
+                                            <TextBlock FontSize="11" FontWeight="SemiBold">
+                                                <Hyperlink NavigateUri="https://gdw.mx"
+                                                           RequestNavigate="AboutLink_RequestNavigate">Desarrollos GDW  ↗</Hyperlink>
+                                            </TextBlock>
+                                            <TextBlock Text="gdw.mx" FontSize="9"
+                                                       Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Row="2" Grid.Column="2" Background="#F4F8F7"
+                                            BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                                            CornerRadius="7" Padding="9">
+                                        <StackPanel>
+                                            <TextBlock FontSize="11" FontWeight="SemiBold">
+                                                <Hyperlink NavigateUri="https://www.paypal.com/paypalme/gestiondigitalweb"
+                                                           RequestNavigate="AboutLink_RequestNavigate">Apoya el proyecto  ↗</Hyperlink>
+                                            </TextBlock>
+                                            <TextBlock Text="Donaciones por PayPal" FontSize="9"
+                                                       Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -583,11 +674,11 @@
                        Foreground="{StaticResource MutedBrush}" Margin="0,0,8,0" />
             <Button Grid.Column="1" Content="Actualizar"
                     Style="{StaticResource SecondaryButtonStyle}"
-                    Height="30" MinWidth="82" Margin="0,0,5,0"
+                    Height="28" MinWidth="82" Margin="0,0,5,0"
                     Click="RefreshDevices_Click" />
             <Button Grid.Column="2" Content="Guardar"
                     Style="{StaticResource PrimaryButtonStyle}"
-                    Height="30" MinWidth="84"
+                    Height="28" MinWidth="84"
                     Click="SaveSelection_Click" />
         </Grid>
     </Grid>

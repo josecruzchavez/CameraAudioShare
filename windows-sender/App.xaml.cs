@@ -79,7 +79,13 @@ public partial class App : System.Windows.Application
             ContextMenuStrip = trayMenu,
             Visible = true
         };
-        trayIcon.DoubleClick += (_, _) => ShowMainWindow();
+        trayIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left)
+            {
+                ShowMainWindow();
+            }
+        };
     }
 
     private void ExitApplication()

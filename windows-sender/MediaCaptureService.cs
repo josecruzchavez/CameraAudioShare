@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using NAudio;
+using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using OpenCvSharp;
 
@@ -35,7 +37,7 @@ internal sealed class MediaCaptureService : IDisposable
     private readonly PairingClient? session;
     private readonly int? cameraIndex;
     private readonly string? cameraName;
-    private readonly int? microphoneIndex;
+    private readonly string? microphoneEndpointId;
     private readonly VideoEncoding videoEncoding;
     private readonly int videoFrameWidth;
     private readonly int videoFrameHeight;
@@ -86,7 +88,7 @@ internal sealed class MediaCaptureService : IDisposable
         PairingClient? session,
         int? cameraIndex,
         string? cameraName,
-        int? microphoneIndex,
+        string? microphoneEndpointId,
         VideoResolution videoResolution,
         VideoEncoding videoEncoding,
         bool previewEnabled)
@@ -97,7 +99,7 @@ internal sealed class MediaCaptureService : IDisposable
         this.session = session;
         this.cameraIndex = cameraIndex;
         this.cameraName = cameraName;
-        this.microphoneIndex = microphoneIndex;
+        this.microphoneEndpointId = microphoneEndpointId;
         this.videoEncoding = videoEncoding;
         ownerContext = SynchronizationContext.Current;
         this.previewEnabled = previewEnabled ? 1 : 0;
@@ -558,7 +560,7 @@ internal sealed class MediaCaptureService : IDisposable
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (microphoneIndex is null)
+            if (microphoneEndpointId is null)
             {
                 SetAudioStatus(session is null
                     ? "No hay micrófono seleccionado para medir."
@@ -584,17 +586,20 @@ internal sealed class MediaCaptureService : IDisposable
                 activeAudioAttemptCancellation = attemptCancellation;
             }
 
-            WaveInEvent? input = null;
+            MMDevice? device = null;
+            WasapiCapture? input = null;
             var retryAfterSilence = false;
             var restartRequested = false;
             try
             {
-                input = new WaveInEvent
+                using (var enumerator = new MMDeviceEnumerator())
                 {
-                    DeviceNumber = microphoneIndex.Value,
-                    WaveFormat = new WaveFormat(AudioSampleRate, AudioBitsPerSample, AudioChannels),
-                    BufferMilliseconds = AudioBufferMilliseconds,
-                    NumberOfBuffers = 3
+                    device = enumerator.GetDevice(microphoneEndpointId);
+                }
+                input = new SharedWasapiCapture(device, useEventSync: true, AudioBufferMilliseconds)
+                {
+                    ShareMode = AudioClientShareMode.Shared,
+                    WaveFormat = new WaveFormat(AudioSampleRate, AudioBitsPerSample, AudioChannels)
                 };
                 input.DataAvailable += (_, args) =>
                 {
@@ -617,8 +622,8 @@ internal sealed class MediaCaptureService : IDisposable
                 };
                 input.StartRecording();
                 SetAudioStatus(session is null
-                    ? "Micrófono activo; midiendo nivel local."
-                    : "Capturando y enviando audio.");
+                    ? "Micrófono WASAPI activo; midiendo nivel local."
+                    : "Capturando por WASAPI y enviando audio.");
 
                 while (await chunks.Reader.WaitToReadAsync(attemptCancellation.Token))
                 {
@@ -657,6 +662,13 @@ internal sealed class MediaCaptureService : IDisposable
                     : $"Micrófono no disponible; enviando silencio. {exception.Message}");
                 retryAfterSilence = true;
             }
+            catch (COMException exception)
+            {
+                SetAudioStatus(session is null
+                    ? $"Micrófono no disponible para medir. {exception.Message}"
+                    : $"Micrófono no disponible; enviando silencio. {exception.Message}");
+                retryAfterSilence = true;
+            }
             catch (IOException exception)
             {
                 SetAudioStatus($"Se detuvo el envío de audio: {exception.Message}");
@@ -689,6 +701,7 @@ internal sealed class MediaCaptureService : IDisposable
                         }
                         input.Dispose();
                     }
+                    device?.Dispose();
                 }
                 finally
                 {
@@ -1108,6 +1121,21 @@ internal sealed class MediaCaptureService : IDisposable
             status = $"{status} {audioDiagnosticsStatus}";
         }
         StatusChanged?.Invoke(status);
+    }
+
+    private sealed class SharedWasapiCapture : WasapiCapture
+    {
+        public SharedWasapiCapture(MMDevice captureDevice, bool useEventSync, int audioBufferMillisecondsLength)
+            : base(captureDevice, useEventSync, audioBufferMillisecondsLength)
+        {
+        }
+
+        protected override AudioClientStreamFlags GetAudioClientStreamFlags()
+        {
+            return base.GetAudioClientStreamFlags() |
+                   AudioClientStreamFlags.AutoConvertPcm |
+                   AudioClientStreamFlags.SrcDefaultQuality;
+        }
     }
 
     private static byte[] CreateFallbackFrame(int width, int height)

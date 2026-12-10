@@ -8,8 +8,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
-using NAudio;
-using NAudio.Wave;
+using NAudio.CoreAudioApi;
 using OpenCvSharp;
 
 namespace ShareCameraAudioSender;
@@ -28,7 +27,7 @@ public partial class MainWindow : System.Windows.Window
     [
         new("JPEG · compatible", VideoEncoding.Jpeg),
         new("H.264 NVENC", VideoEncoding.H264Nvenc),
-        new("AV1 NVENC · experimental", VideoEncoding.Av1Nvenc)
+        new("AV1 NVENC", VideoEncoding.Av1Nvenc)
     ];
     private readonly string identityPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -108,27 +107,17 @@ public partial class MainWindow : System.Windows.Window
 
         try
         {
-            IReadOnlyDictionary<int, string> fullMicrophoneNames;
-            try
+            using var enumerator = new MMDeviceEnumerator();
+            var microphoneIndex = 0;
+            foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
             {
-                fullMicrophoneNames = MicrophoneDeviceNames.GetFullNames(WaveIn.DeviceCount);
-            }
-            catch (COMException exception)
-            {
-                fullMicrophoneNames = new Dictionary<int, string>();
-                errors.Add($"No se pudieron leer los nombres completos de los micrófonos: {exception.Message}");
-            }
-
-            for (var index = 0; index < WaveIn.DeviceCount; index++)
-            {
-                var capabilities = WaveIn.GetCapabilities(index);
-                var name = fullMicrophoneNames.TryGetValue(index, out var fullName)
-                    ? fullName
-                    : capabilities.ProductName;
-                microphones.Add(new CaptureDevice(index, name));
+                using (device)
+                {
+                    microphones.Add(new CaptureDevice(microphoneIndex++, device.FriendlyName, device.ID));
+                }
             }
         }
-        catch (MmException exception)
+        catch (COMException exception)
         {
             errors.Add($"No se pudieron enumerar los micrófonos: {exception.Message}");
         }
@@ -140,8 +129,10 @@ public partial class MainWindow : System.Windows.Window
             MicrophoneSelector.ItemsSource = microphones;
             CameraSelector.SelectedItem = FindSavedDevice(cameras, settings.CameraIndex, settings.CameraName)
                 ?? (settings.CameraIndex is null ? cameras.FirstOrDefault() : null);
-            MicrophoneSelector.SelectedItem = FindSavedDevice(
-                microphones, settings.MicrophoneIndex, settings.MicrophoneName)
+            MicrophoneSelector.SelectedItem = microphones.FirstOrDefault(device =>
+                    string.Equals(device.EndpointId, settings.MicrophoneEndpointId, StringComparison.OrdinalIgnoreCase))
+                ?? FindSavedDevice(
+                    microphones, settings.MicrophoneIndex, settings.MicrophoneName)
                 ?? (settings.MicrophoneIndex is null ? microphones.FirstOrDefault() : null);
             VideoResolutionSelector.ItemsSource = VideoResolutionOptions;
             VideoResolutionSelector.DisplayMemberPath = nameof(VideoResolutionOption.Label);
@@ -346,6 +337,7 @@ public partial class MainWindow : System.Windows.Window
                 settings.CameraName = camera.Name;
                 settings.MicrophoneIndex = microphone.Index;
                 settings.MicrophoneName = microphone.Name;
+                settings.MicrophoneEndpointId = microphone.EndpointId;
                 try
                 {
                     SaveSettings();
@@ -391,6 +383,13 @@ public partial class MainWindow : System.Windows.Window
                     $"No se pudo sincronizar la vista previa con la Mac: {exception.Message}";
             }
         }
+    }
+
+    private void CameraPreviewSurface_MouseLeftButtonUp(
+        object sender,
+        System.Windows.Input.MouseButtonEventArgs e)
+    {
+        CameraPreviewButton_Click(sender, e);
     }
 
     private void ApplyCameraPreviewState(bool enabled, bool restartCaptureIfMissing = false)
@@ -765,6 +764,7 @@ public partial class MainWindow : System.Windows.Window
         settings.CameraName = camera.Name;
         settings.MicrophoneIndex = microphone.Index;
         settings.MicrophoneName = microphone.Name;
+        settings.MicrophoneEndpointId = microphone.EndpointId;
 
         try
         {
@@ -825,6 +825,7 @@ public partial class MainWindow : System.Windows.Window
         {
             settings.MicrophoneIndex = microphone.Index;
             settings.MicrophoneName = microphone.Name;
+            settings.MicrophoneEndpointId = microphone.EndpointId;
         }
 
         if (persistSelection)
@@ -847,7 +848,7 @@ public partial class MainWindow : System.Windows.Window
                 session,
                 camera?.Index ?? settings.CameraIndex,
                 camera?.Name ?? settings.CameraName,
-                microphone?.Index ?? settings.MicrophoneIndex,
+                microphone?.EndpointId ?? settings.MicrophoneEndpointId,
                 settings.VideoResolution,
                 settings.VideoEncoding,
                 cameraPreviewEnabled);
@@ -982,6 +983,7 @@ public partial class MainWindow : System.Windows.Window
         public string? CameraName { get; set; }
         public int? MicrophoneIndex { get; set; }
         public string? MicrophoneName { get; set; }
+        public string? MicrophoneEndpointId { get; set; }
         public VideoResolution VideoResolution { get; set; } = VideoResolution.Hd720p;
         public VideoEncoding VideoEncoding { get; set; } = VideoEncoding.Jpeg;
         public string? TrustedReceiverPublicKey { get; set; }
@@ -990,5 +992,5 @@ public partial class MainWindow : System.Windows.Window
     private sealed record VideoResolutionOption(string Label, VideoResolution Value);
     private sealed record VideoEncodingOption(string Label, VideoEncoding Value);
 
-    private sealed record CaptureDevice(int Index, string Name);
+    private sealed record CaptureDevice(int Index, string Name, string? EndpointId = null);
 }

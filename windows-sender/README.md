@@ -19,9 +19,25 @@ Requiere .NET 8 SDK y Windows:
 dotnet run --project ShareCameraAudioSender.csproj
 ```
 
+## Crear el ejecutable para publicar
+
+Desde PowerShell, ejecuta:
+
+```powershell
+.\publish-windows.ps1
+```
+
+El script genera una publicación autónoma de un solo archivo en
+`publish\GDW-ShareCameraAudio.exe`. Esa es la ubicación fija para probar o subir
+el ejecutable a GitHub Releases. No requiere instalar el runtime de .NET 8.
+
 La app enumera cámaras mediante OpenCvSharp y obtiene sus nombres desde
-DirectShow; los micrófonos se enumeran mediante NAudio. La selección y la
-identidad confiable de la Mac se guardan en `%AppData%\GDW\ShareCameraAudio\settings.json`; los dispositivos elegidos se
+DirectShow; los micrófonos se enumeran como dispositivos de captura WASAPI.
+La captura de audio usa WASAPI compartido con conversión al formato PCM mono de
+48 kHz y 16 bits que transmite la app. La selección del micrófono se guarda por
+identificador de endpoint para conservarla aunque cambie el orden de los
+dispositivos. La selección y la identidad confiable de la Mac se guardan en
+`%AppData%\GDW\ShareCameraAudio\settings.json`; los dispositivos elegidos se
 guardan automáticamente al cambiar la selección. Si cambia el índice de un
 dispositivo entre ejecuciones, la app intenta restaurarlo por su nombre cuando
 ese nombre es único.
@@ -72,8 +88,9 @@ no admite el modo de captura elegido, se selecciona el formato disponible más
 cercano y se ajusta la salida a la resolución seleccionada. El audio se envía
 como PCM mono de 48 kHz y 16 bits. Si falta o se desconecta la cámara, se envía
 una imagen genérica en la resolución seleccionada mientras la vista previa esté
-encendida; si falta el micrófono, se envía silencio. El receptor Mac muestra la
-vista previa y el estado de recepción.
+encendida; si falta el micrófono, se envía silencio. El botón «Reiniciar audio»
+vuelve a abrir la captura WASAPI sin reiniciar la cámara. El receptor Mac muestra
+la vista previa y el estado de recepción.
 El emisor conserva el orden de los bloques PCM y limita la cola a 25 bloques;
 si se llena, descarta los más antiguos y contabiliza esos descartes. El
 emisor conserva solo el cuadro de video más reciente mientras espera para

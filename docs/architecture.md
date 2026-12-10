@@ -31,8 +31,9 @@ vista previa activa el envío de video; el audio se transmite por separado.
 
 ## Componentes
 
-- **Emisor Windows:** interfaz de selección, captura de cámara/micrófono,
-  emparejamiento y transporte.
+- **Emisor Windows:** interfaz de selección, captura de cámara y captura de
+  micrófono mediante WASAPI compartido, emparejamiento y transporte. La captura
+  convierte el formato de origen a PCM mono de 48 kHz y 16 bits.
 - **Receptor macOS:** app residente de barra de menús, inicio de sesión
   opcional, interfaz de estado y recepción autenticada de medios.
 - **Cámara virtual macOS:** extensión CoreMediaIO que publica video BGRA a
@@ -70,8 +71,8 @@ bloques de 20 ms. Si la cámara no admite el modo solicitado, usa el formato
 compatible más cercano. Si no está disponible la cámara se envía una imagen
 genérica; si no está disponible el micrófono se envía silencio. macOS valida la
 secuencia y el tag de autenticación, decodifica el video y publica ambos medios
-en dispositivos virtuales independientes. La sincronización de reproducción A/V
-aún no está implementada.
+sincronizados en dispositivos virtuales independientes. La sincronización de
+reproducción A/V está implementada.
 
 No enviar audio ni video en texto claro ni aceptar conexiones de equipos no
 aprobados. El emparejamiento no debe depender de exponer puertos a Internet.
@@ -84,11 +85,11 @@ aprobados. El emparejamiento no debe depender de exponer puertos a Internet.
 3. Implementar el transporte cifrado de audio/video sobre la sesión emparejada
    (completo).
 4. Recibir, decodificar y previsualizar medios en macOS (completo; sincronización
-   A/V pendiente).
+   A/V completa).
 5. Implementar e integrar la cámara virtual CoreMediaIO (completo).
 6. Implementar e integrar el micrófono virtual HAL (completo).
 7. Integrar, empaquetar y documentar la instalación de ambos dispositivos
    virtuales (completo).
 
 La cámara y el micrófono virtuales aparecen como dispositivos independientes en
-las apps de macOS; la sincronización de reproducción A/V permanece pendiente.
+las apps de macOS; la reproducción de audio y video se mantiene sincronizada.
