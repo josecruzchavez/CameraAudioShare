@@ -6,12 +6,18 @@ import SwiftUI
 struct ShareCameraAudioReceiverApp: App {
     @StateObject private var receiver = ReceiverModel()
     @StateObject private var cameraExtension = CameraExtensionManager()
+    @StateObject private var releaseChecker = ReleaseChecker.shared
+
+    init() {
+        ReleaseChecker.shared.start()
+    }
 
     var body: some Scene {
         MenuBarExtra("GDW-CameraAudioShare", image: "GDWMenuBarIcon") {
             ReceiverView(
                 receiver: receiver,
-                cameraExtension: cameraExtension
+                cameraExtension: cameraExtension,
+                releaseChecker: releaseChecker
             )
         }
         .menuBarExtraStyle(.window)
@@ -83,6 +89,7 @@ private final class CameraExtensionManager: NSObject, ObservableObject, @preconc
 private struct ReceiverView: View {
     @ObservedObject var receiver: ReceiverModel
     @ObservedObject var cameraExtension: CameraExtensionManager
+    @ObservedObject var releaseChecker: ReleaseChecker
     @AppStorage("showCameraPreview") private var isPreviewVisible = true
     @AppStorage("cameraMirrorHorizontally") private var mirrorHorizontally = false
     @AppStorage("cameraMirrorVertically") private var mirrorVertically = false
@@ -266,7 +273,7 @@ private struct ReceiverView: View {
             transaction.animation = nil
         }
         .sheet(isPresented: $isAboutPresented) {
-            AboutView()
+            AboutView(releaseChecker: releaseChecker)
         }
         .onAppear {
             applyCameraImageReflection()

@@ -1,7 +1,17 @@
+import AppKit
 import SwiftUI
 
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject var releaseChecker: ReleaseChecker
+    @State private var updateAlert: UpdateAlert?
+
+    private struct UpdateAlert: Identifiable {
+        let id = UUID()
+        let title: String
+        let message: String
+        var url: URL?
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,6 +36,41 @@ struct AboutView: View {
                         Text("Recibe la cámara y el micrófono de Windows y publícalos en Mac como dispositivos virtuales independientes.")
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    GroupBox("Actualizaciones") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Versión instalada: \(releaseChecker.installedVersion ?? "desconocida")")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            if let update = releaseChecker.availableUpdate {
+                                Label(
+                                    "Nueva versión \(update.version) disponible",
+                                    systemImage: "arrow.down.circle"
+                                )
+                                Button("Ver release en GitHub") {
+                                    openRelease(update.url)
+                                }
+                            } else {
+                                Text("La app busca actualizaciones al iniciar y cada 72 horas. La descarga e instalación se hacen desde GitHub.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Button {
+                                Task { await checkForUpdates() }
+                            } label: {
+                                if releaseChecker.isChecking {
+                                    Label("Buscando actualizaciones…", systemImage: "arrow.triangle.2.circlepath")
+                                } else {
+                                    Label("Buscar actualizaciones", systemImage: "arrow.clockwise")
+                                }
+                            }
+                            .disabled(releaseChecker.isChecking)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     GroupBox("Cómo funciona") {
@@ -94,6 +139,58 @@ struct AboutView: View {
             }
         }
         .frame(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 540)
+        .alert(item: $updateAlert) { alert in
+            if let url = alert.url {
+                Alert(
+                    title: Text(alert.title),
+                    message: Text(alert.message),
+                    primaryButton: .default(Text("Ver release")) {
+                        openRelease(url)
+                    },
+                    secondaryButton: .cancel(Text("Ahora no"))
+                )
+            } else {
+                Alert(
+                    title: Text(alert.title),
+                    message: Text(alert.message),
+                    dismissButton: .default(Text("Aceptar"))
+                )
+            }
+        }
+    }
+
+    @MainActor
+    private func checkForUpdates() async {
+        switch await releaseChecker.checkNow() {
+        case .success(let update):
+            if let update {
+                updateAlert = UpdateAlert(
+                    title: "Nueva versión disponible",
+                    message: "GDW-CameraAudioShare \(update.version) está disponible. Se abrirá la página de GitHub para descargarla e instalarla.",
+                    url: update.url
+                )
+            } else {
+                updateAlert = UpdateAlert(
+                    title: "Tienes la versión más reciente",
+                    message: "No hay una versión más reciente de GDW-CameraAudioShare."
+                )
+            }
+        case .failure(let error):
+            updateAlert = UpdateAlert(
+                title: "No se pudieron buscar actualizaciones",
+                message: error.localizedDescription
+            )
+        }
+    }
+
+    private func openRelease(_ url: URL) {
+        guard NSWorkspace.shared.open(url) else {
+            updateAlert = UpdateAlert(
+                title: "No se pudo abrir el release",
+                message: "Abre la página de releases de GDW-CameraAudioShare en GitHub."
+            )
+            return
+        }
     }
 
     private func aboutLink(

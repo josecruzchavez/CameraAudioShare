@@ -8,6 +8,10 @@ let package = Package(
         .executable(name: "ShareCameraAudioReceiver", targets: ["ShareCameraAudioReceiver"])
     ],
     targets: [
-        .executableTarget(name: "ShareCameraAudioReceiver")
+        .executableTarget(name: "ShareCameraAudioReceiver"),
+        .testTarget(
+            name: "ShareCameraAudioReceiverTests",
+            dependencies: ["ShareCameraAudioReceiver"]
+        )
     ]
 )

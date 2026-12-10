@@ -10,7 +10,7 @@ notarización del receptor macOS.
 | Canal | Paquete que se entrega | Firma y actualizaciones |
 | --- | --- | --- |
 | GitHub, Windows | `GDW.CameraAudioShare.Sender-win-Setup.exe` | Instalador Velopack sin firma de código. La app comprueba actualizaciones al iniciar; el usuario puede iniciar la descarga desde «Acerca de» y confirmar el reinicio. |
-| GitHub, macOS | `GDW-CameraAudioShare-macOS.zip` y `install-virtual-microphone.sh` | La app se firma con Developer ID, se notariza y se valida con Gatekeeper antes de adjuntarla. |
+| GitHub, macOS | `GDW-CameraAudioShare-macOS.zip` y `install-virtual-microphone.sh` | La app se firma con Developer ID, se notariza y se valida con Gatekeeper. El receptor comprueba versiones y abre el release para descarga e instalación manual. |
 | Microsoft Store | Paquete de envío `.msixupload` | Se envía a Partner Center por separado. Microsoft Store firma el paquete que distribuye y administra sus actualizaciones. |
 
 El EXE independiente que aparece bajo `windows-sender/publish/<versión>` es
@@ -26,7 +26,7 @@ Partner Center. No lo adjuntes como si fuera el instalador normal de GitHub.
 
 ## Versiones y etiqueta de Release
 
-Las versiones de las aplicaciones pueden avanzar por separado:
+Las versiones de las aplicaciones avanzan por separado:
 
 - **Windows:** versión SemVer que se pasa al script de publicación, por
   ejemplo `1.2.0`.
@@ -34,14 +34,21 @@ Las versiones de las aplicaciones pueden avanzar por separado:
   `macos-receiver/Resources/Info.plist`; incrementa también `CFBundleVersion`
   para cada build que publiques.
 
-La etiqueta de GitHub identifica la Release conjunta, no reemplaza las
-versiones de las apps. Usa una etiqueta única, por ejemplo
-`release-2026.12.10`, y anota ambas versiones en el título o las notas:
+Usa una etiqueta SemVer única para cada Release conjunta, por ejemplo
+`v1.0.0`, incrementándola en cada publicación. La etiqueta identifica la
+Release del repositorio; no reemplaza las versiones independientes de las apps.
+Incluye ambas versiones en las notas, respetando la línea `macOS Receiver` que
+el actualizador del receptor compara con `CFBundleShortVersionString`:
 
 ```text
 Windows Sender: 1.2.0
 macOS Receiver: 0.9.4
 ```
+
+El receptor consulta la última GitHub Release al iniciar y cada 72 horas. Si
+encuentra una versión macOS superior, permite abrir la página del release; la
+descarga y la instalación siguen siendo manuales. Una búsqueda manual también
+está disponible en «Acerca de».
 
 Cada Release publicada debe contener la versión actual de ambas plataformas.
 Si solo cambió macOS, adjunta igualmente **todos los archivos Velopack de la

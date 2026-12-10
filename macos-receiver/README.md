@@ -73,6 +73,9 @@ los FPS recibidos en ventanas de un segundo y la resolución recibida desde
 Windows.
 Los iconos de información y donaciones en la parte superior abren el panel
 «Acerca de» y la página de PayPal, respectivamente.
+En «Acerca de» puedes buscar actualizaciones. El receptor también consulta
+GitHub al iniciar y cada 72 horas; cuando hay una versión nueva abre la página
+del release para que descargues e instales la app manualmente.
 La decodificación AV1 requiere compatibilidad de VideoToolbox en el hardware y
 macOS; se verificó disponible en una MacBook Pro M5 Pro con macOS 27.2.1.
 El estado distingue entre sin conexión, conectando, conectado sin señal y
