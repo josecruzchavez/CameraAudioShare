@@ -53,7 +53,7 @@ public partial class App : System.Windows.Application
     private void CreateTrayIcon()
     {
         trayMenu = new Forms.ContextMenuStrip();
-        trayMenu.Items.Add("Abrir GDW Share Camera + Audio", null, (_, _) => ShowMainWindow());
+        trayMenu.Items.Add("Abrir GDW Camera & Audio Sender", null, (_, _) => ShowMainWindow());
         trayMenu.Items.Add(new Forms.ToolStripSeparator());
         trayMenu.Items.Add("Salir", null, (_, _) => ExitApplication());
 
@@ -75,7 +75,7 @@ public partial class App : System.Windows.Application
         trayIcon = new Forms.NotifyIcon
         {
             Icon = trayIconImage,
-            Text = "GDW Share Camera + Audio",
+            Text = "GDW Camera & Audio Sender",
             ContextMenuStrip = trayMenu,
             Visible = true
         };

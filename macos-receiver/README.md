@@ -20,6 +20,9 @@ notarización para distribuir la app fuera de Xcode.
 
 ### Firmar y notarizar para distribución
 
+Para reunir el ZIP notarizado con los paquetes de Windows en una única GitHub
+Release, consulta [`docs/releasing.md`](../docs/releasing.md).
+
 En Xcode, crea una identidad **Developer ID Application** para el equipo. Luego
 crea e instala perfiles de aprovisionamiento **Developer ID** para el App ID
 del receptor y el de la extensión de cámara. Los nombres deben coincidir con

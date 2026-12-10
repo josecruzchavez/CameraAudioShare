@@ -1,20 +1,20 @@
 <Window x:Class="ShareCameraAudioSender.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="GDW Share Camera + Audio"
+        Title="GDW Camera &amp; Audio Sender"
         Icon="pack://application:,,,/Assets/gdw-camera-audio.ico"
         Height="720" Width="450"
         MinHeight="720" MinWidth="450"
-        Background="#F1F5F5"
+        Background="#F3F6F9"
         FontFamily="Segoe UI"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
-        <SolidColorBrush x:Key="CanvasBrush" Color="#F1F5F5" />
+        <SolidColorBrush x:Key="CanvasBrush" Color="#F3F6F9" />
         <SolidColorBrush x:Key="InkBrush" Color="#142B35" />
-        <SolidColorBrush x:Key="MutedBrush" Color="#6C8188" />
-        <SolidColorBrush x:Key="LineBrush" Color="#DCE7E7" />
-        <SolidColorBrush x:Key="AccentBrush" Color="#00A98F" />
-        <SolidColorBrush x:Key="AccentDarkBrush" Color="#087565" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#66788A" />
+        <SolidColorBrush x:Key="LineBrush" Color="#DCE5EF" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#00B8E6" />
+        <SolidColorBrush x:Key="AccentDarkBrush" Color="#007BA8" />
 
         <Style x:Key="CardStyle" TargetType="Border">
             <Setter Property="Background" Value="White" />
@@ -68,7 +68,7 @@
         <Style x:Key="SecondaryButtonStyle" TargetType="Button"
                BasedOn="{StaticResource PrimaryButtonStyle}">
             <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
-            <Setter Property="Background" Value="#EAF1F1" />
+            <Setter Property="Background" Value="#EAF1F7" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
             <Setter Property="Template">
@@ -85,10 +85,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonBorder" Property="Background" Value="#DDE9E8" />
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#DCEAF5" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonBorder" Property="Background" Value="#CEDDDB" />
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#CADDEC" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.45" />
@@ -115,13 +115,13 @@
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
                                                 <Border x:Name="ThumbBorder"
-                                                        Background="#AABDBD"
+                                                        Background="#AABBD0"
                                                         CornerRadius="4"
                                                         Margin="1" />
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
                                                         <Setter TargetName="ThumbBorder"
-                                                                Property="Background" Value="#718B8B" />
+                                                                Property="Background" Value="#657F9A" />
                                                     </Trigger>
                                                     <Trigger Property="IsDragging" Value="True">
                                                         <Setter TargetName="ThumbBorder"
@@ -144,7 +144,7 @@
             <Setter Property="Padding" Value="9,0" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
-            <Setter Property="Background" Value="#F8FAFA" />
+            <Setter Property="Background" Value="#F8FAFD" />
             <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -165,7 +165,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
                         <Border x:Name="TabBorder"
-                                Background="#E6EEEE"
+                                Background="#E8EEF6"
                                 CornerRadius="7"
                                 Margin="0,0,6,0"
                                 Padding="{TemplateBinding Padding}">
@@ -215,20 +215,20 @@
                                VerticalAlignment="Center" />
                 </Border>
                 <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="SHARE CAMERA + AUDIO" FontSize="12"
+                    <TextBlock Text="GDW CAMERA &amp; AUDIO SENDER" FontSize="12"
                                FontWeight="Bold" Foreground="White" />
                     <TextBlock Text="EMISOR PARA WINDOWS · RED LOCAL"
                                FontSize="7" FontWeight="SemiBold"
                                Foreground="#A8C1C1" Margin="0,2,0,0" />
                 </StackPanel>
                 <Border Grid.Column="2" CornerRadius="12"
-                        Background="#21443F" VerticalAlignment="Center">
+                        Background="#153347" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Margin="9,6">
-                        <Ellipse Width="6" Height="6" Fill="#39D6A5"
+                        <Ellipse Width="6" Height="6" Fill="#14C6F2"
                                  VerticalAlignment="Center" />
                         <TextBlock Text="LOCAL" Margin="6,0,0,0"
                                    FontSize="8" FontWeight="Bold"
-                                   Foreground="#B8F3DE" VerticalAlignment="Center" />
+                                   Foreground="#BDEEFF" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
             </Grid>
@@ -256,7 +256,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Border Width="23" Height="23" CornerRadius="6"
-                                                Background="#E4F6F1">
+                                                Background="#E7F5FC">
                                             <TextBlock Text="01" FontSize="9" FontWeight="Bold"
                                                        Foreground="{StaticResource AccentDarkBrush}"
                                                        HorizontalAlignment="Center"
@@ -348,7 +348,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Border Width="23" Height="23" CornerRadius="6"
-                                                Background="#E4F6F1">
+                                                Background="#E7F5FC">
                                             <TextBlock Text="02" FontSize="9" FontWeight="Bold"
                                                        Foreground="{StaticResource AccentDarkBrush}"
                                                        HorizontalAlignment="Center"
@@ -407,7 +407,7 @@
                                         <ProgressBar x:Name="MicrophoneLevelBar"
                                                      Minimum="0" Maximum="100" Height="8" Value="0"
                                                      Foreground="{StaticResource AccentBrush}"
-                                                     Background="#E4ECEB" />
+                                                     Background="#E4ECF5" />
                                         <TextBlock Text="ENTRADA · PCM 48 kHz"
                                                    Style="{StaticResource LabelStyle}"
                                                    Margin="0,5,0,0" />
@@ -441,7 +441,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Border Width="23" Height="23" CornerRadius="6"
-                                                Background="#E4F6F1">
+                                                Background="#E7F5FC">
                                             <TextBlock Text="03" FontSize="9" FontWeight="Bold"
                                                        Foreground="{StaticResource AccentDarkBrush}"
                                                        HorizontalAlignment="Center"
@@ -465,12 +465,12 @@
                                     </StackPanel>
                                 </Grid>
                                 <Border Grid.Row="1" Margin="0,8,0,0" CornerRadius="7"
-                                        Background="#F4F8F7" BorderBrush="{StaticResource LineBrush}"
+                                        Background="#F4F7FB" BorderBrush="{StaticResource LineBrush}"
                                         BorderThickness="1">
                                     <TextBlock x:Name="ConnectionStatusText"
                                                Text="Buscando el receptor..."
                                                TextWrapping="Wrap" FontSize="11"
-                                               Margin="10,8" Foreground="#435A60" />
+                                               Margin="10,8" Foreground="#43566A" />
                                 </Border>
                             </Grid>
                         </Border>
@@ -498,8 +498,8 @@
                                 <TextBox x:Name="MediaStatusText" Grid.Row="1"
                                          TextWrapping="Wrap" AcceptsReturn="True" IsReadOnly="True"
                                          VerticalScrollBarVisibility="Auto"
-                                         FontSize="10" Foreground="#435A60"
-                                         Background="#F7FAF9" BorderBrush="{StaticResource LineBrush}"
+                                         FontSize="10" Foreground="#43566A"
+                                         Background="#F6F8FC" BorderBrush="{StaticResource LineBrush}"
                                          BorderThickness="1" Padding="8"
                                          Text="La transmisión se iniciará al conectar con la Mac." />
                                 <TextBlock Grid.Row="2" Margin="0,7,0,0"
@@ -527,15 +527,45 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,6,3,0">
+                        <Border x:Name="UpdateCard" Style="{StaticResource CardStyle}"
+                                Margin="0,0,0,7" Visibility="Collapsed">
+                            <Grid Margin="12">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="ACTUALIZACIONES"
+                                                   Style="{StaticResource LabelStyle}" />
+                                        <TextBlock x:Name="UpdateStatusText"
+                                                   Text="Se revisan silenciosamente al iniciar."
+                                                   TextWrapping="Wrap" FontSize="10"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   Margin="0,4,8,0" />
+                                    </StackPanel>
+                                    <Button x:Name="CheckUpdatesButton" Grid.Column="1"
+                                            Content="Buscar actualizaciones"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Height="30" MinWidth="142"
+                                            Click="CheckUpdatesButton_Click" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
                         <Border Style="{StaticResource CardStyle}" Margin="0,0,0,7">
                             <StackPanel Margin="12">
-                                <TextBlock Text="GDW Share Camera + Audio"
+                                <TextBlock Text="GDW Camera &amp; Audio Sender"
                                            FontSize="16" FontWeight="Bold"
                                            Foreground="{StaticResource InkBrush}" />
                                 <TextBlock Text="Comparte la cámara y el micrófono de Windows con una Mac a través de la red local."
                                            TextWrapping="Wrap" FontSize="11"
                                            Foreground="#435A60" Margin="0,6,0,0" />
-                                <Border Background="#EAF6F3" CornerRadius="7"
+                                <Border Background="#E8F5FC" CornerRadius="7"
                                         Padding="9" Margin="0,9,0,0">
                                     <TextBlock TextWrapping="Wrap" FontSize="10"
                                                Foreground="{StaticResource InkBrush}">
@@ -608,18 +638,18 @@
                                         <RowDefinition Height="7" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
-                                    <Border Background="#F4F8F7" BorderBrush="{StaticResource LineBrush}"
+                                    <Border Background="#F4F7FB" BorderBrush="{StaticResource LineBrush}"
                                             BorderThickness="1" CornerRadius="7" Padding="9">
                                         <StackPanel>
                                             <TextBlock FontSize="11" FontWeight="SemiBold">
-                                                <Hyperlink NavigateUri="https://sharecam.gdw.mx"
+                                                <Hyperlink NavigateUri="https://avshare.gdw.mx"
                                                            RequestNavigate="AboutLink_RequestNavigate">Sitio del proyecto  ↗</Hyperlink>
                                             </TextBlock>
-                                            <TextBlock Text="sharecam.gdw.mx" FontSize="9"
+                                            <TextBlock Text="avshare.gdw.mx" FontSize="9"
                                                        Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Column="2" Background="#F4F8F7"
+                                    <Border Grid.Column="2" Background="#F4F7FB"
                                             BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
                                             CornerRadius="7" Padding="9">
                                         <StackPanel>
@@ -631,7 +661,7 @@
                                                        Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Row="2" Background="#F4F8F7"
+                                    <Border Grid.Row="2" Background="#F4F7FB"
                                             BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
                                             CornerRadius="7" Padding="9">
                                         <StackPanel>
@@ -643,7 +673,7 @@
                                                        Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Row="2" Grid.Column="2" Background="#F4F8F7"
+                                    <Border Grid.Row="2" Grid.Column="2" Background="#F4F7FB"
                                             BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
                                             CornerRadius="7" Padding="9">
                                         <StackPanel>

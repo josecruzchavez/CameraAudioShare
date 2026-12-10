@@ -1,4 +1,4 @@
-# GDW-ShareCameraAudio para Windows
+# GDW Camera & Audio Sender para Windows
 
 Aplicación para Windows 10/11. Permite elegir y guardar una cámara y un
 micrófono, abrir una vista previa local de la cámara con el botón del ojo y
@@ -13,23 +13,42 @@ de inicio automático ejecuta la aplicación oculta al iniciar sesión.
 
 ## Ejecutar
 
-Requiere .NET 8 SDK y Windows:
+Requiere .NET 10 SDK y Windows:
 
 ```powershell
 dotnet run --project ShareCameraAudioSender.csproj
 ```
 
-## Crear el ejecutable para publicar
+## Preparar el instalador Velopack para publicar
+
+Consulta [`docs/releasing.md`](../docs/releasing.md) para el flujo completo de
+la Release conjunta, los assets que se suben desde Mac y el canal de
+actualización de Velopack.
 
 Desde PowerShell, ejecuta:
 
 ```powershell
-.\publish-windows.ps1
+.\publish-windows.ps1 -Version 1.0.0
 ```
 
-El script genera una publicación autónoma de un solo archivo en
-`publish\GDW-ShareCameraAudio.exe`. Esa es la ubicación fija para probar o subir
-el ejecutable a GitHub Releases. No requiere instalar el runtime de .NET 8.
+El script genera el ejecutable autónomo
+`publish\<versión>\GDW_Camera_Audio_Share.exe` como archivo de trabajo para
+empaquetar. Los archivos que se publican están en `releases\<versión>`:
+incluyen el instalador Velopack y los paquetes/metadatos que necesita para
+actualizar; no incluyen el EXE ni el paquete portátil. Publica esos artefactos
+de Velopack en la GitHub Release correspondiente.
+
+Solo las instalaciones hechas con el instalador Velopack muestran el botón de
+actualizaciones y buscan nuevas versiones silenciosamente al iniciar. Los
+resultados se registran en
+`%AppData%\GDW\ShareCameraAudio\logs\updates.log`. En «Acerca de» se pueden
+comprobar manualmente; si no se puede consultar el repositorio o ocurre un
+error, muestra «No hay actualizaciones disponibles» y registra el motivo. Los
+paquetes MSIX no muestran este botón y siguen el canal de actualización de
+Microsoft Store.
+Para esta búsqueda el repositorio debe ofrecer Releases públicos en
+`https://github.com/josecruzchavez/CameraAudioShare`. No se incluye ningún token
+privado en la aplicación.
 
 La app enumera cámaras mediante OpenCvSharp y obtiene sus nombres desde
 DirectShow; los micrófonos se enumeran como dispositivos de captura WASAPI.

@@ -8,6 +8,7 @@ PC con Windows 10/11 y recibirlos en una Mac como cámara y micrófono virtuales
 - `windows-sender/`: aplicación emisora para Windows.
 - `macos-receiver/`: aplicación receptora para macOS.
 - `docs/architecture.md`: arquitectura, protocolo y etapas de implementación.
+- `docs/releasing.md`: preparar paquetes y publicar una Release conjunta desde Mac.
 
 ## Estado
 
@@ -38,5 +39,3 @@ Consulta [`macos-receiver/README.md`](macos-receiver/README.md) para instalar y
 activar los dispositivos virtuales en Mac, y [`docs/architecture.md`](docs/architecture.md)
 para la arquitectura y el estado actual.
 
-Para coordinar las sesiones de Windows y macOS mediante Git, consulta
-[`coordination/README.md`](coordination/README.md).

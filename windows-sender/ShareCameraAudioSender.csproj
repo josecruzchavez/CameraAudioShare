@@ -5,15 +5,16 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <StartupObject>ShareCameraAudioSender.Program</StartupObject>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>..\assets\icons\gdw-camera-audio.ico</ApplicationIcon>
-    <AssemblyName>GDW-ShareCameraAudio</AssemblyName>
-    <Product>GDW-ShareCameraAudio</Product>
+    <AssemblyName>GDW_Camera_Audio_Share</AssemblyName>
+    <Product>GDW Camera &amp; Audio Sender</Product>
+    <Title>GDW Camera &amp; Audio Sender</Title>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="..\assets\icons\gdw-camera-audio.ico"
-              Link="Assets\gdw-camera-audio.ico" />
+    <Resource Include="..\assets\icons\gdw-camera-audio.ico" Link="Assets\gdw-camera-audio.ico" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="DirectShowLib.Net" Version="3.0.0" />
@@ -21,5 +22,6 @@
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="OpenCvSharp4" Version="4.10.0.20240616" />
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.10.0.20240616" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 </Project>
