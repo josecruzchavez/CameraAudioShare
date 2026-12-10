@@ -7,7 +7,7 @@ VIRTUAL_MICROPHONE_BUILD="build/VirtualMicrophone"
 cmake -S VirtualMicrophone -B "$VIRTUAL_MICROPHONE_BUILD" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$VIRTUAL_MICROPHONE_BUILD" --config Release
 VIRTUAL_MICROPHONE_PATH="$VIRTUAL_MICROPHONE_BUILD/GDWVirtualMicrophone.driver"
-APP_DIR="build/GDW-ShareCameraAudio.app"
+APP_DIR="build/GDW-CamaraAudioShareReceiver.app"
 MENU_BAR_ASSETS="Resources/Assets.xcassets"
 CAMERA_PROJECT="ShareCameraAudioSystemExtensions/ShareCameraAudioSystemExtensions.xcodeproj"
 CAMERA_DERIVED_DATA="build/CameraExtensionDerivedData"
@@ -103,12 +103,14 @@ else
 fi
 
 CAMERA_EXTENSION_DIR="$CAMERA_DERIVED_DATA/Build/Products/Release/ShareCameraAudioSystemExtensions.app/Contents/Library/SystemExtensions"
+DEVELOPMENT_HOST_PROFILE="$CAMERA_DERIVED_DATA/Build/Products/Release/ShareCameraAudioSystemExtensions.app/Contents/embedded.provisionprofile"
 
+rm -rf "$APP_DIR"
 mkdir -p \
     "$APP_DIR/Contents/MacOS" \
     "$APP_DIR/Contents/Resources" \
     "$APP_DIR/Contents/Library/SystemExtensions"
-cp "$BIN_DIR/ShareCameraAudioReceiver" "$APP_DIR/Contents/MacOS/GDW-ShareCameraAudio"
+cp "$BIN_DIR/ShareCameraAudioReceiver" "$APP_DIR/Contents/MacOS/GDW-CamaraAudioShareReceiver"
 cp Resources/Info.plist "$APP_DIR/Contents/Info.plist"
 cp Resources/GDW-ShareCameraAudio.icns "$APP_DIR/Contents/Resources/"
 cp -R "$CAMERA_EXTENSION_DIR/." "$APP_DIR/Contents/Library/SystemExtensions/"
@@ -120,7 +122,7 @@ xcrun actool \
     --minimum-deployment-target 13.0 \
     --target-device mac \
     "$MENU_BAR_ASSETS"
-chmod 755 "$APP_DIR/Contents/MacOS/GDW-ShareCameraAudio"
+chmod 755 "$APP_DIR/Contents/MacOS/GDW-CamaraAudioShareReceiver"
 
 if [ -n "$SIGNING_TEAM" ]; then
     CAMERA_EXTENSION_PATH="$APP_DIR/Contents/Library/SystemExtensions/$CAMERA_EXTENSION_ID.systemextension"
@@ -144,6 +146,11 @@ if [ -n "$SIGNING_TEAM" ]; then
             --entitlements "$HOST_SIGNING_ENTITLEMENTS" \
             "$APP_DIR"
     else
+        if [ ! -f "$DEVELOPMENT_HOST_PROFILE" ]; then
+            printf 'Development host provisioning profile not found: %s\n' "$DEVELOPMENT_HOST_PROFILE" >&2
+            exit 1
+        fi
+        cp "$DEVELOPMENT_HOST_PROFILE" "$APP_DIR/Contents/embedded.provisionprofile"
         codesign \
             --force \
             --sign "$SIGNING_IDENTITY" \
@@ -156,7 +163,8 @@ else
     codesign --force --deep --sign - "$APP_DIR"
 fi
 
-ZIP_PATH="GDW-ShareCameraAudio-macOS.zip"
+ZIP_PATH="GDW-CamaraAudioShareReceiver-macOS.zip"
+rm -f "$ZIP_PATH"
 ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
 
 if [ "$SIGNING_MODE" = "developer-id" ]; then

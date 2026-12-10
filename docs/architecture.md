@@ -2,7 +2,7 @@
 
 ## Requisitos de la aplicación
 
-- Nombre de producto: **GDW-ShareCameraAudio**.
+- Nombre de la app macOS: **GDW-CamaraAudioShareReceiver**.
 - El emisor de Windows permite seleccionar una sola cámara y un solo micrófono.
 - La ventana se oculta al área de notificación al cerrarla; el proceso continúa
   ejecutándose hasta elegir **Salir** en el menú del icono.

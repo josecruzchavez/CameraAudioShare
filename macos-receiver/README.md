@@ -1,4 +1,4 @@
-# GDW-ShareCameraAudio para macOS
+# GDW-CamaraAudioShareReceiver para macOS
 
 Aplicación nativa para macOS. Su alcance es emparejarse con el emisor Windows,
 recibir medios y publicarlos como cámara virtual y micrófono virtual.
@@ -15,7 +15,9 @@ sh package-app.sh
 Cuando se selecciona un equipo de desarrollo Apple en el proyecto Xcode, Xcode
 firma la extensión automáticamente y el script firma la app anfitriona con la
 misma identidad y sus entitlements. Xcode puede crear o actualizar perfiles de
-aprovisionamiento. Esta firma Apple Development no sustituye Developer ID ni
+aprovisionamiento. En modo de desarrollo, el script incluye el perfil de
+aprovisionamiento de la app anfitriona que autoriza instalar la extensión del
+sistema. Esta firma Apple Development no sustituye Developer ID ni
 notarización para distribuir la app fuera de Xcode.
 
 ### Firmar y notarizar para distribución
@@ -53,13 +55,13 @@ notarización, espera el resultado, adjunta el ticket a la app y vuelve a crear
 el ZIP con el ticket incluido. El paquete no se considera listo si notarización,
 validación del ticket o evaluación de Gatekeeper fallan.
 
-La app que genera el script está en `build/GDW-ShareCameraAudio.app`; no la
+La app que genera el script está en `build/GDW-CamaraAudioShareReceiver.app`; no la
 uses para activar la extensión. macOS solo permite solicitar la activación
 desde una copia instalada directamente en `/Applications`. Abre
-`/Applications/GDW-ShareCameraAudio.app`.
+`/Applications/GDW-CamaraAudioShareReceiver.app`.
 
 La aplicación se ejecuta desde la barra de menús. Cerrar el panel con **×**
-solo lo oculta; **Salir de GDW-ShareCameraAudio** termina el proceso receptor y
+solo lo oculta; **Salir de GDW-CamaraAudioShareReceiver** termina el proceso receptor y
 detiene la publicación de medios. El interruptor **Iniciar al iniciar sesión**
 registra o quita la app de los ítems de inicio de sesión; macOS puede pedir que
 se autorice en Configuración del Sistema > General > Ítems de inicio.

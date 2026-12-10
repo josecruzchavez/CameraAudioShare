@@ -10,7 +10,7 @@ notarización del receptor macOS.
 | Canal | Paquete que se entrega | Firma y actualizaciones |
 | --- | --- | --- |
 | GitHub, Windows | `GDW.CameraAudioShare.Sender-win-Setup.exe` | Instalador Velopack sin firma de código. La app comprueba actualizaciones al iniciar; el usuario puede iniciar la descarga desde «Acerca de» y confirmar el reinicio. |
-| GitHub, macOS | `GDW-ShareCameraAudio-macOS.zip` y `install-virtual-microphone.sh` | La app se firma con Developer ID, se notariza y se valida con Gatekeeper antes de adjuntarla. |
+| GitHub, macOS | `GDW-CamaraAudioShareReceiver-macOS.zip` y `install-virtual-microphone.sh` | La app se firma con Developer ID, se notariza y se valida con Gatekeeper antes de adjuntarla. |
 | Microsoft Store | Paquete de envío `.msixupload` | Se envía a Partner Center por separado. Microsoft Store firma el paquete que distribuye y administra sus actualizaciones. |
 
 El EXE independiente que aparece bajo `windows-sender/publish/<versión>` es
@@ -95,7 +95,7 @@ El script firma la extensión de cámara, el controlador de micrófono y la app
 con Hardened Runtime; crea el ZIP, lo envía a Apple, espera la notarización,
 adjunta el ticket y valida Gatekeeper. Si cualquiera de esas validaciones falla,
 no publiques el paquete. El archivo listo es
-`macos-receiver/GDW-ShareCameraAudio-macOS.zip`.
+`macos-receiver/GDW-CamaraAudioShareReceiver-macOS.zip`.
 
 Adjunta también `macos-receiver/install-virtual-microphone.sh`: el usuario lo
 necesita para instalar el controlador HAL después de copiar la app a

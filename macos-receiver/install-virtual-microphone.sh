@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-APP_PATH="${APP_PATH:-/Applications/GDW-ShareCameraAudio.app}"
+APP_PATH="${APP_PATH:-/Applications/GDW-CamaraAudioShareReceiver.app}"
 DRIVER_SOURCE="$APP_PATH/Contents/Resources/GDWVirtualMicrophone.driver"
 DRIVER_DESTINATION="/Library/Audio/Plug-Ins/HAL/GDWVirtualMicrophone.driver"
 

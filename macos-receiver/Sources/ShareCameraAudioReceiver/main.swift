@@ -8,7 +8,7 @@ struct ShareCameraAudioReceiverApp: App {
     @StateObject private var cameraExtension = CameraExtensionManager()
 
     var body: some Scene {
-        MenuBarExtra("GDW-ShareCameraAudio", image: "GDWMenuBarIcon") {
+        MenuBarExtra("GDW-CamaraAudioShareReceiver", image: "GDWMenuBarIcon") {
             ReceiverView(
                 receiver: receiver,
                 cameraExtension: cameraExtension
@@ -33,7 +33,7 @@ private final class CameraExtensionManager: NSObject, ObservableObject, @preconc
         let requiredDirectory = URL(fileURLWithPath: "/Applications", isDirectory: true)
             .resolvingSymlinksInPath()
         guard applicationDirectory == requiredDirectory else {
-            status = "Abre GDW-ShareCameraAudio desde /Applications para activar la cámara virtual."
+            status = "Abre GDW-CamaraAudioShareReceiver desde /Applications para activar la cámara virtual."
             return
         }
 
@@ -91,16 +91,49 @@ private struct ReceiverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
-                Text("GDW Share Camera + Audio")
+                Text("GDW-CamaraAudioShareReceiver")
                     .font(.headline)
                 Spacer()
+                Menu {
+                    Section("Administración de cámara") {
+                        Button("GDW Virtual Camera") {}
+                            .disabled(true)
+                        Button(cameraExtension.status) {}
+                            .disabled(true)
+                        Button(receiver.cameraShareStatus) {}
+                            .disabled(true)
+                        Button(receiver.microphoneShareStatus) {}
+                            .disabled(true)
+                    }
+                    Divider()
+                    Button {
+                        cameraExtension.activate()
+                    } label: {
+                        Label(
+                            cameraExtension.isRequesting ? "Activando…" : "Activar cámara",
+                            systemImage: "video.badge.checkmark"
+                        )
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(cameraExtension.isRequesting)
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .buttonStyle(.plain)
+                .help("Administración de cámara")
+                .accessibilityLabel("Administración de cámara")
+
                 Button {
                     isAboutPresented = true
                 } label: {
                     Image(systemName: "info.circle")
                 }
                 .buttonStyle(.plain)
-                .help("Acerca de GDW Share Camera + Audio")
+                .help("Acerca de GDW-CamaraAudioShareReceiver")
                 .accessibilityLabel("Acerca de")
 
                 Link(destination: URL(string: "https://www.paypal.com/paypalme/gestiondigitalweb")!) {
@@ -205,34 +238,6 @@ private struct ReceiverView: View {
                 }
             } label: {
                 menuLabel("Configuración de cámara")
-            }
-
-            Menu {
-                Button("GDW Virtual Camera") {}
-                    .disabled(true)
-                Button(cameraExtension.status) {}
-                    .disabled(true)
-                Button(receiver.cameraShareStatus) {}
-                    .disabled(true)
-                Button(receiver.microphoneShareStatus) {}
-                    .disabled(true)
-                Divider()
-                Button {
-                        cameraExtension.activate()
-                    } label: {
-                        Label(
-                            cameraExtension.isRequesting ? "Activando…" : "Activar cámara",
-                            systemImage: "video.badge.checkmark"
-                        )
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(cameraExtension.isRequesting)
-            } label: {
-                menuLabel("Administración de cámara")
             }
 
             VStack(spacing: 5) {
