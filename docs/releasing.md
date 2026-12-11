@@ -21,7 +21,7 @@ El `.msixupload` no forma parte del flujo de GitHub ni de
 Las versiones de las aplicaciones avanzan por separado:
 
 - **Windows:** versión SemVer que se pasa al script de publicación, por
-  ejemplo `1.2.0`.
+  ejemplo `1.0.0` para la primera publicación.
 - **macOS:** `CFBundleShortVersionString` en
   `macos-receiver/Resources/Info.plist`; incrementa también `CFBundleVersion`
   para cada build que publiques.
@@ -34,8 +34,8 @@ Incluye ambas versiones en las notas. Los comprobadores buscan las líneas
 cada app:
 
 ```text
-Windows Sender: 1.2.0
-macOS Receiver: 0.9.4
+Windows Sender: 1.0.0
+macOS Receiver: 1.0.0
 ```
 
 El receptor consulta la última GitHub Release al iniciar y cada 72 horas. Si
@@ -53,13 +53,13 @@ En Windows, desde `windows-sender`, compila con la versión que se va a publicar
 El proceso requiere .NET 8 SDK:
 
 ```powershell
-.\publish-windows.ps1 -Version 1.2.0
+.\publish-windows.ps1 -Version 1.0.0
 ```
 
 El script publica `win-x64` como ejecutable autocontenido y copia el EXE final
-a `windows-sender/releases/1.2.0/GDW-CameraAudioShare-Windows-x64.exe`.
+a `windows-sender/releases/1.0.0/GDW-CameraAudioShare-Windows-x64.exe`.
 Transfiere ese único archivo a la Mac. No adjuntes contenido de
-`windows-sender/publish/1.2.0`; es una carpeta de compilación.
+`windows-sender/publish/1.0.0`; es una carpeta de compilación.
 
 La carpeta `releases/<versión>` se excluye de Git para evitar subir binarios al
 repositorio como cambios de código. La carpeta debe contener solo el EXE final;
