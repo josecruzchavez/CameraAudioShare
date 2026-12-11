@@ -91,8 +91,8 @@ emparejamiento, Windows pide confirmar la Mac y el receptor pide aprobar la PC.
 Después de aprobar ambos equipos una vez, se conectan y reconectan
 automáticamente. Ambos deben estar en la misma red local.
 La conexión intenta primero los adaptadores Ethernet IPv4 activos y enlaza el
-socket a la dirección local de cada adaptador; Wi-Fi queda como respaldo y no
-se desactiva. El estado de conexión muestra la interfaz y las direcciones usadas.
+socket a la dirección local de cada adaptador; también admite Wi-Fi como
+alternativa. El estado de conexión muestra la interfaz y las direcciones usadas.
 El diagnóstico de captura muestra discretamente las dimensiones de origen y los
 FPS medidos de los cuadros procesados por Windows. Para confirmar la recepción
 remota, verifica que el contador de video recibido aumente en la Mac.

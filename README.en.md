@@ -30,7 +30,7 @@ network; you do not need to expose ports to the Internet. Performance and
 available features depend on your hardware, network, and apps.
 
 - **Platforms:** Windows 10/11 and macOS 13 or later.
-- **Network:** Both computers must be on the same Ethernet network.
+- **Network:** Both computers must be on the same local network over Ethernet or Wi-Fi.
 - **Windows sender:** `windows-sender/`.
 - **macOS receiver:** `macos-receiver/`.
 - **Website:** [avshare.gdw.mx](https://avshare.gdw.mx).
@@ -68,7 +68,7 @@ available features depend on your hardware, network, and apps.
 ## Requirements
 
 - Windows 10/11 and macOS 13 or later.
-- Both computers connected to the same Ethernet network.
+- Both computers connected to the same local network over Ethernet or Wi-Fi.
 - Camera and microphone permissions on Windows.
 - System authorization to install the virtual devices on macOS; the virtual
   microphone requires administrator privileges.
@@ -90,6 +90,9 @@ On Mac, the `.pkg` installs the app and virtual microphone driver; macOS may
 ask you to authorize activation of the virtual camera. See the
 [receiver guide](macos-receiver/README.md). To build the packages or publish a
 combined release, follow [docs/releasing.md](docs/releasing.md).
+
+The currently available version is free to download and use from
+[GitHub Releases](https://github.com/josecruzchavez/CameraAudioShare/releases).
 
 ## Project structure
 
@@ -155,19 +158,22 @@ superiority.
 ## Search terms
 
 GDW-CameraAudioShare is a **virtual camera for Mac from a Windows PC** and a
-**Windows-to-macOS audio bridge over Ethernet**. It lets you use video
-processed with your Windows GPU—including NVENC on compatible hardware—and
-audio produced with effects, filters, or enhancements in Mac apps. It provides
-independent virtual camera and microphone devices, encrypted streaming, and
-authenticated pairing.
+**local Windows-to-macOS audio bridge over Ethernet or Wi-Fi**. It lets you use
+video processed with your Windows GPU—including NVENC on compatible hardware—
+and audio produced with effects, filters, or enhancements in Mac apps. It
+provides independent virtual camera and microphone devices, encrypted
+streaming, and authenticated pairing.
 
 **Related searches:** Windows PC camera to Mac, use a Windows or NVIDIA GPU for
-Mac camera effects, stream a camera over Ethernet to macOS, Windows virtual
-microphone for Mac, send processed Windows audio to Mac, NVENC H.264/AV1 for
-Mac, alternative to macOS Studio Light, virtual camera and microphone between
-Windows and Mac.
+Mac camera effects, stream a camera to macOS over Ethernet or Wi-Fi, Windows
+virtual microphone for Mac, send processed Windows audio to Mac, NVENC H.264/AV1
+for Mac, alternative to macOS Studio Light, virtual camera and microphone
+between Windows and Mac.
 
 **Related search terms:** Windows PC camera to Mac, virtual camera for macOS,
 use Windows GPU effects on Mac video calls, NVIDIA NVENC camera streaming,
 Windows audio processing to Mac microphone, virtual microphone from Windows to
 macOS, encrypted local camera and audio streaming.
+
+Development of GDW-CameraAudioShare was assisted by artificial intelligence
+tools.

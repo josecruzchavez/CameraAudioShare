@@ -589,7 +589,7 @@ public partial class MainWindow : System.Windows.Window
         var attemptVersion = connectionAttemptVersion;
         connectionAttemptInProgress = true;
         ConnectionStatusText.Text =
-            $"Mac «{endpoints[0].Name}» detectada. Priorizando Ethernet; Wi-Fi quedará como respaldo...";
+            $"Mac «{endpoints[0].Name}» detectada. Ethernet se prioriza; Wi-Fi también está disponible...";
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         connectCancellation = cancellation;
 
