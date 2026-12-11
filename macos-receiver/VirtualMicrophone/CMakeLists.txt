@@ -2,10 +2,15 @@ cmake_minimum_required(VERSION 3.24)
 project(GDWVirtualMicrophone LANGUAGES CXX)
 
 include(FetchContent)
+
 FetchContent_Declare(
     libASPL
     GIT_REPOSITORY https://github.com/gavv/libASPL.git
     GIT_TAG 633e0f70203edd87d320fc5a3cae901e1363aac5
+    PATCH_COMMAND
+        "${CMAKE_COMMAND}"
+        "-DLIBASPL_SOURCE_DIR=<SOURCE_DIR>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/PatchLibASPL.cmake"
 )
 FetchContent_MakeAvailable(libASPL)
 
