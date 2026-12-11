@@ -1,0 +1,218 @@
+name: Publish release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tags must use vMAJOR.MINOR.PATCH."
+            exit 1
+          fi
+
+  build-windows:
+    needs: validate-tag
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.read-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Read Windows app version
+        id: read-version
+        shell: pwsh
+        run: |
+          [xml]$project = Get-Content -Raw windows-sender/ShareCameraAudioSender.csproj
+          $version = $project.Project.PropertyGroup |
+            ForEach-Object { $_.Version } |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            Select-Object -First 1
+
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "ShareCameraAudioSender.csproj must define a stable SemVer Version."
+          }
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Publish portable EXE
+        env:
+          WINDOWS_VERSION: ${{ steps.read-version.outputs.version }}
+        run: .\windows-sender\publish-windows.ps1 -Version $env:WINDOWS_VERSION
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: windows-sender/releases/${{ steps.read-version.outputs.version }}/GDW-CameraAudioShare-Windows-x64.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  build-macos:
+    needs: validate-tag
+    runs-on: macos-latest
+    outputs:
+      version: ${{ steps.read-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read macOS app version and build number
+        id: read-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          INFO_PLIST="macos-receiver/Resources/Info.plist"
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INFO_PLIST")
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Info.plist must define a stable SemVer CFBundleShortVersionString."
+            exit 1
+          fi
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" "$INFO_PLIST"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Import Apple signing identities and provisioning profiles
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_APPLICATION_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_APPLICATION_CERTIFICATE_P12_BASE64 }}
+          APPLE_APPLICATION_CERTIFICATE_P12_PASSWORD: ${{ secrets.APPLE_APPLICATION_CERTIFICATE_P12_PASSWORD }}
+          APPLE_INSTALLER_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_P12_BASE64 }}
+          APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD }}
+          APPLE_RECEIVER_PROFILE_BASE64: ${{ secrets.APPLE_RECEIVER_PROFILE_BASE64 }}
+          APPLE_CAMERA_PROFILE_BASE64: ${{ secrets.APPLE_CAMERA_PROFILE_BASE64 }}
+          APPLE_NOTARY_API_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
+          APPLE_NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          : "${APPLE_TEAM_ID:?Configure the APPLE_TEAM_ID Actions variable}"
+          : "${APPLE_APPLICATION_CERTIFICATE_P12_BASE64:?Configure the application certificate secret}"
+          : "${APPLE_APPLICATION_CERTIFICATE_P12_PASSWORD:?Configure the application certificate password secret}"
+          : "${APPLE_INSTALLER_CERTIFICATE_P12_BASE64:?Configure the installer certificate secret}"
+          : "${APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD:?Configure the installer certificate password secret}"
+          : "${APPLE_RECEIVER_PROFILE_BASE64:?Configure the receiver provisioning profile secret}"
+          : "${APPLE_CAMERA_PROFILE_BASE64:?Configure the camera provisioning profile secret}"
+          : "${APPLE_NOTARY_API_KEY_P8_BASE64:?Configure the notarization API key secret}"
+          : "${APPLE_NOTARY_API_KEY_ID:?Configure the notarization API key ID secret}"
+          : "${APPLE_NOTARY_ISSUER_ID:?Configure the notarization issuer ID secret}"
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/release-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 32)"
+          APPLICATION_CERTIFICATE="$RUNNER_TEMP/application.p12"
+          INSTALLER_CERTIFICATE="$RUNNER_TEMP/installer.p12"
+          NOTARY_KEY="$RUNNER_TEMP/AuthKey_$APPLE_NOTARY_API_KEY_ID.p8"
+          PROFILE_DIRECTORY="$HOME/Library/MobileDevice/Provisioning Profiles"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" /Library/Keychains/System.keychain
+
+          printf '%s' "$APPLE_APPLICATION_CERTIFICATE_P12_BASE64" | base64 -D > "$APPLICATION_CERTIFICATE"
+          printf '%s' "$APPLE_INSTALLER_CERTIFICATE_P12_BASE64" | base64 -D > "$INSTALLER_CERTIFICATE"
+          security import "$APPLICATION_CERTIFICATE" -k "$KEYCHAIN_PATH" -P "$APPLE_APPLICATION_CERTIFICATE_P12_PASSWORD" -T /usr/bin/codesign
+          security import "$INSTALLER_CERTIFICATE" -k "$KEYCHAIN_PATH" -P "$APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD" -T /usr/bin/productsign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          mkdir -p "$PROFILE_DIRECTORY"
+          printf '%s' "$APPLE_RECEIVER_PROFILE_BASE64" | base64 -D > "$PROFILE_DIRECTORY/GDW_ShareCameraAudio_Receiver_Developer_ID.provisionprofile"
+          printf '%s' "$APPLE_CAMERA_PROFILE_BASE64" | base64 -D > "$PROFILE_DIRECTORY/GDW_ShareCameraAudio_Camera_Extension_Developer_ID.provisionprofile"
+
+          printf '%s' "$APPLE_NOTARY_API_KEY_P8_BASE64" | base64 -D > "$NOTARY_KEY"
+          xcrun notarytool store-credentials GDWShareCameraAudio \
+            --key "$NOTARY_KEY" \
+            --key-id "$APPLE_NOTARY_API_KEY_ID" \
+            --issuer "$APPLE_NOTARY_ISSUER_ID"
+
+          IDENTITIES="$(security find-identity -v "$KEYCHAIN_PATH")"
+          if ! printf '%s\n' "$IDENTITIES" | grep -Fq 'Developer ID Application'; then
+            echo "::error::Developer ID Application identity was not imported."
+            exit 1
+          fi
+          if ! printf '%s\n' "$IDENTITIES" | grep -Fq 'Developer ID Installer'; then
+            echo "::error::Developer ID Installer identity was not imported."
+            exit 1
+          fi
+
+          rm -f "$APPLICATION_CERTIFICATE" "$INSTALLER_CERTIFICATE" "$NOTARY_KEY"
+
+      - name: Sign, notarize, and package macOS app
+        working-directory: macos-receiver
+        env:
+          SIGNING_MODE: developer-id
+          NOTARY_PROFILE: GDWShareCameraAudio
+          DEVELOPMENT_TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          export HOST_PROVISIONING_PROFILE="$HOME/Library/MobileDevice/Provisioning Profiles/GDW_ShareCameraAudio_Receiver_Developer_ID.provisionprofile"
+          sh package-app.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-pkg
+          path: macos-receiver/GDW-CameraAudioShare-macOS.pkg
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-release:
+    needs:
+      - build-windows
+      - build-macos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WINDOWS_VERSION: ${{ needs.build-windows.outputs.version }}
+      MACOS_VERSION: ${{ needs.build-macos.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: release-assets/windows
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-pkg
+          path: release-assets/macos
+
+      - name: Create GitHub release with the two distribution assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Nueva versión de GDW-CameraAudioShare.
+
+          - Windows x64: ejecutable portable. Puede mostrar una advertencia de SmartScreen porque no está firmado.
+          - macOS: instalador firmado y notarizado.
+
+          Windows Sender: $WINDOWS_VERSION
+          macOS Receiver: $MACOS_VERSION
+          EOF
+
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag \
+            --title "GDW-CameraAudioShare ${GITHUB_REF_NAME#v}" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --latest \
+            release-assets/windows/GDW-CameraAudioShare-Windows-x64.exe \
+            release-assets/macos/GDW-CameraAudioShare-macOS.pkg

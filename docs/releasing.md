@@ -21,7 +21,8 @@ El `.msixupload` no forma parte del flujo de GitHub ni de
 Las versiones de las aplicaciones avanzan por separado:
 
 - **Windows:** versión SemVer que se pasa al script de publicación, por
-  ejemplo `1.0.0` para la primera publicación.
+  ejemplo `1.0.0` para la primera publicación. Para GitHub Actions, se lee de
+  la propiedad `Version` del proyecto.
 - **macOS:** `CFBundleShortVersionString` en
   `macos-receiver/Resources/Info.plist`; incrementa también `CFBundleVersion`
   para cada build que publiques.
@@ -47,10 +48,10 @@ Cada Release debe contener las versiones actuales de ambas plataformas, aun
 cuando solo una haya cambiado. Ambos comprobadores leen la versión
 correspondiente de las notas de la release.
 
-## 1. Preparar Windows
+## 1. Preparar Windows localmente
 
-En Windows, desde `windows-sender`, compila con la versión que se va a publicar.
-El proceso requiere .NET 8 SDK:
+Para preparar manualmente el EXE en Windows, desde `windows-sender`, compila
+con la versión que se va a publicar. El proceso requiere .NET 8 SDK:
 
 ```powershell
 .\publish-windows.ps1 -Version 1.0.0
@@ -100,28 +101,54 @@ Gatekeeper. El archivo listo es
 activación de la cámara desde macOS. No adjuntes el ZIP temporal ni
 `install-virtual-microphone.sh`.
 
-## 3. Crear una Release conjunta desde la Mac
+## 3. Automatizar las GitHub Releases
 
-1. Inicia sesión en GitHub con una cuenta que pueda publicar Releases en
-   `josecruzchavez/CameraAudioShare`.
-2. Ve a **Releases → Draft a new release** y crea una etiqueta nueva. Escribe
-   un título que indique que es la publicación conjunta.
-3. En las notas, indica la versión de Windows y de macOS por separado y señala
-   qué archivo debe descargar el usuario para cada plataforma.
-4. Adjunta únicamente
-   `windows-sender/releases/<versión>/GDW-CameraAudioShare-Windows-x64.exe`
-   y `macos-receiver/GDW-CameraAudioShare-macOS.pkg`.
-5. Comprueba que la lista contiene exactamente esos dos assets. No adjuntes
-   archivos auxiliares, el ZIP temporal, el script de instalación del
-   micrófono, contenido de `publish/<versión>` ni el `.msixupload` de Partner
-   Center.
-6. Publica la Release después de validar ambos paquetes y las notas de versión.
+El workflow `.github/workflows/release.yml` se ejecuta al subir una etiqueta
+`vMAJOR.MINOR.PATCH`. Compila Windows y macOS en runners separados, firma y
+notariza el `.pkg`, y publica una Release con únicamente el EXE y el `.pkg`
+como assets subidos. Incluye automáticamente las líneas de versión que leen
+los comprobadores. GitHub también muestra sus archivos de código fuente
+generados automáticamente.
 
-La publicación se puede hacer desde el navegador de GitHub en la Mac; no exige
-crear un token manual. Si usas GitHub CLI, autentícate localmente con
-`gh auth login --web` y verifica la sesión con `gh auth status`. No incluyas un
-PAT en comandos guardados, archivos, notas de Release ni en la aplicación. El
-receptor y el emisor consultan las Releases públicas de GitHub sin token.
+La versión `v1.0.0` se publicó manualmente antes de añadir este workflow. Para
+cada release futura:
+
+1. Actualiza la propiedad `Version` en
+   `windows-sender/ShareCameraAudioSender.csproj` y
+   `CFBundleShortVersionString` en `macos-receiver/Resources/Info.plist`.
+   Las versiones pueden avanzar por separado. El workflow establece
+   `CFBundleVersion` usando el número de ejecución de Actions.
+2. Sube esos cambios a `main`.
+3. Crea y sube una etiqueta nueva, por ejemplo:
+
+   ```sh
+   git tag -a v1.0.1 -m "GDW-CameraAudioShare 1.0.1"
+   git push origin v1.0.1
+   ```
+
+4. Revisa **Actions** para verificar los builds y la publicación de la Release.
+
+### Configuración inicial de firma de macOS en Actions
+
+En **Settings → Secrets and variables → Actions**, configura la variable
+`APPLE_TEAM_ID` y estos secretos:
+
+| Secret | Contenido |
+| --- | --- |
+| `APPLE_APPLICATION_CERTIFICATE_P12_BASE64` | Certificado Developer ID Application exportado como `.p12` y codificado en Base64 |
+| `APPLE_APPLICATION_CERTIFICATE_P12_PASSWORD` | Contraseña del `.p12` de Application |
+| `APPLE_INSTALLER_CERTIFICATE_P12_BASE64` | Certificado Developer ID Installer exportado como `.p12` y codificado en Base64 |
+| `APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD` | Contraseña del `.p12` de Installer |
+| `APPLE_RECEIVER_PROFILE_BASE64` | Perfil Developer ID de la app anfitriona codificado en Base64 |
+| `APPLE_CAMERA_PROFILE_BASE64` | Perfil Developer ID de la extensión de cámara codificado en Base64 |
+| `APPLE_NOTARY_API_KEY_P8_BASE64` | Clave privada `.p8` de App Store Connect, codificada en Base64 |
+| `APPLE_NOTARY_API_KEY_ID` | Key ID de la clave de App Store Connect |
+| `APPLE_NOTARY_ISSUER_ID` | Issuer ID de App Store Connect |
+
+No guardes estos archivos o valores en el repositorio ni los compartas por chat.
+La carga de secretos es una configuración única; las releases siguientes
+compilan y suben sus assets automáticamente al publicar la etiqueta.
+
 Windows abre la página de la release para que el usuario reemplace el EXE
 portable manualmente; la app no lo descarga ni lo instala.
 

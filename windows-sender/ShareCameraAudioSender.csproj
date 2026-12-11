@@ -12,6 +12,7 @@
     <AssemblyName>GDW_Camera_Audio_Share</AssemblyName>
     <Product>GDW Camera &amp; Audio Sender</Product>
     <Title>GDW Camera &amp; Audio Sender</Title>
+    <Version>1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="..\assets\icons\gdw-camera-audio.ico" Link="Assets\gdw-camera-audio.ico" />
