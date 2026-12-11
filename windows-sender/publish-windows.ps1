@@ -9,18 +9,8 @@ $ErrorActionPreference = "Stop"
 $projectPath = Join-Path $PSScriptRoot "ShareCameraAudioSender.csproj"
 $outputDirectory = Join-Path $PSScriptRoot "publish\$Version"
 $releaseDirectory = Join-Path $PSScriptRoot "releases\$Version"
-$packageId = "GDW.CameraAudioShare.Sender"
-
-Push-Location $PSScriptRoot
-try {
-    & dotnet tool restore
-    if ($LASTEXITCODE -ne 0) {
-        throw "No se pudo restaurar la herramienta Velopack."
-    }
-}
-finally {
-    Pop-Location
-}
+$executableName = "GDW_Camera_Audio_Share.exe"
+$releaseFileName = "GDW-CameraAudioShare-Windows-x64.exe"
 
 & dotnet publish $projectPath `
     --configuration Release `
@@ -38,55 +28,20 @@ if ($LASTEXITCODE -ne 0) {
     throw "No se pudo publicar GDW Camera & Audio Sender."
 }
 
-$legacyExecutables = @(
-    (Join-Path $outputDirectory "GDW-ShareCameraAudio.exe")
-)
+$executablePath = Join-Path $outputDirectory $executableName
+if (-not (Test-Path -LiteralPath $executablePath -PathType Leaf)) {
+    throw "No se encontró el ejecutable publicado: $executablePath"
+}
 
-foreach ($legacyExecutable in $legacyExecutables) {
-    if (Test-Path -LiteralPath $legacyExecutable -PathType Leaf) {
-        try {
-            Remove-Item -LiteralPath $legacyExecutable -Force
-        }
-        catch {
-            Write-Warning "No se pudo quitar '$legacyExecutable'. Cierra la aplicación antigua y vuelve a ejecutar este script."
-        }
+if (Test-Path -LiteralPath $releaseDirectory -PathType Container) {
+    $unexpectedItems = Get-ChildItem -LiteralPath $releaseDirectory -Force |
+        Where-Object { $_.Name -ne $releaseFileName }
+    if ($unexpectedItems) {
+        throw "La carpeta de release contiene archivos ajenos al EXE final. Revísala antes de continuar: $releaseDirectory"
     }
 }
 
 $null = New-Item -ItemType Directory -Path $releaseDirectory -Force
-Push-Location $PSScriptRoot
-try {
-    & dotnet tool run vpk pack `
-        --packId $packageId `
-        --packVersion $Version `
-        --packTitle "GDW Camera &amp; Audio Sender" `
-        --packDir $outputDirectory `
-        --mainExe "GDW_Camera_Audio_Share.exe" `
-        --runtime "win-x64" `
-        --noPortable `
-        --outputDir $releaseDirectory
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "No se pudo crear el instalador y los paquetes de actualización de Velopack."
-    }
-}
-finally {
-    Pop-Location
-}
-
-$previousOutputDirectories = @(
-    (Join-Path $outputDirectory "win-x64"),
-    (Join-Path $outputDirectory "win-x64-micfix"),
-    (Join-Path $outputDirectory "win-x64-ui")
-)
-
-foreach ($directory in $previousOutputDirectories) {
-    if (Test-Path -LiteralPath $directory -PathType Container) {
-        try {
-            Remove-Item -LiteralPath $directory -Recurse -Force
-        }
-        catch {
-            Write-Warning "No se pudo limpiar '$directory'. Cierra la aplicación si está abierta y vuelve a ejecutar este script."
-        }
-    }
-}
+Copy-Item -LiteralPath $executablePath `
+    -Destination (Join-Path $releaseDirectory $releaseFileName) `
+    -Force

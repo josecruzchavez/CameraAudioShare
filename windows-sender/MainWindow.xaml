@@ -527,41 +527,16 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,6,3,0">
-                        <Border x:Name="UpdateCard" Style="{StaticResource CardStyle}"
-                                Margin="0,0,0,7" Visibility="Collapsed">
-                            <Grid Margin="12">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel>
-                                        <TextBlock Text="ACTUALIZACIONES"
-                                                   Style="{StaticResource LabelStyle}" />
-                                        <TextBlock x:Name="UpdateStatusText"
-                                                   Text="Se revisan silenciosamente al iniciar."
-                                                   TextWrapping="Wrap" FontSize="10"
-                                                   Foreground="{StaticResource MutedBrush}"
-                                                   Margin="0,4,8,0" />
-                                    </StackPanel>
-                                    <Button x:Name="CheckUpdatesButton" Grid.Column="1"
-                                            Content="Buscar actualizaciones"
-                                            Style="{StaticResource SecondaryButtonStyle}"
-                                            Height="30" MinWidth="142"
-                                            Click="CheckUpdatesButton_Click" />
-                                </Grid>
-                            </Grid>
-                        </Border>
-
                         <Border Style="{StaticResource CardStyle}" Margin="0,0,0,7">
                             <StackPanel Margin="12">
                                 <TextBlock Text="GDW Camera &amp; Audio Sender"
                                            FontSize="16" FontWeight="Bold"
                                            Foreground="{StaticResource InkBrush}" />
+                                <TextBlock x:Name="InstalledVersionText"
+                                           Text="Versión instalada: —"
+                                           FontSize="9"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           Margin="0,3,0,0" />
                                 <TextBlock Text="Comparte la cámara y el micrófono de Windows con una Mac a través de la red local."
                                            TextWrapping="Wrap" FontSize="11"
                                            Foreground="#435A60" Margin="0,6,0,0" />

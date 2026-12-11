@@ -10,7 +10,6 @@ using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
 using OpenCvSharp;
-using Velopack;
 
 namespace ShareCameraAudioSender;
 
@@ -45,9 +44,11 @@ public partial class MainWindow : System.Windows.Window
     private bool updatingStartupCheckbox;
     private bool updatingDevices;
     private bool cameraPreviewEnabled;
-    private bool updateCheckInProgress;
-    private readonly UpdateService updateService = new();
-    private UpdateInfo? availableUpdate;
+    private readonly ReleaseChecker releaseChecker = new();
+    private readonly System.Windows.Threading.DispatcherTimer releaseCheckTimer = new()
+    {
+        Interval = ReleaseChecker.CheckInterval
+    };
     private PairingClient? pairingClient;
     private MediaCaptureService? mediaCapture;
     private CancellationTokenSource? connectCancellation;
@@ -66,128 +67,29 @@ public partial class MainWindow : System.Windows.Window
     public MainWindow()
     {
         InitializeComponent();
-        var isVelopackInstall = updateService.IsInstalled;
-        UpdateCard.Visibility = isVelopackInstall ? Visibility.Visible : Visibility.Collapsed;
+        InstalledVersionText.Text =
+            $"Versión instalada: {ReleaseChecker.InstalledVersion ?? "desconocida"}";
         LoadSettings();
         LoadDevices();
         LoadStartupSetting();
         Closing += MainWindow_Closing;
         IsVisibleChanged += MainWindow_IsVisibleChanged;
         StartDiscovery();
-        if (isVelopackInstall)
-        {
-            Dispatcher.BeginInvoke(new Action(() => _ = CheckForUpdatesAsync(manual: false)));
-        }
     }
 
-    private async void CheckUpdatesButton_Click(object sender, System.Windows.RoutedEventArgs e)
+    internal void StartReleaseChecks()
     {
-        await CheckForUpdatesAsync(manual: true);
+        releaseCheckTimer.Tick += async (_, _) => await CheckForUpdatesIfDueAsync();
+        releaseCheckTimer.Start();
+        _ = CheckForUpdatesIfDueAsync();
     }
 
-    private async Task CheckForUpdatesAsync(bool manual)
+    private async Task CheckForUpdatesIfDueAsync()
     {
-        if (updateCheckInProgress)
+        var update = await releaseChecker.CheckForUpdateIfDueAsync();
+        if (update is not null && System.Windows.Application.Current is App app)
         {
-            return;
-        }
-
-        updateCheckInProgress = true;
-        CheckUpdatesButton.IsEnabled = false;
-        if (manual)
-        {
-            UpdateStatusText.Text = "Buscando actualizaciones...";
-        }
-
-        try
-        {
-            if (availableUpdate is not null)
-            {
-                await OfferUpdateInstallAsync(availableUpdate);
-                return;
-            }
-
-            if (!updateService.IsInstalled)
-            {
-                UpdateCheckLog.Write(
-                    "No se encontró actualización: esta ejecución no está instalada mediante Velopack.");
-                SetNoUpdatesStatus(manual);
-                return;
-            }
-
-            var update = await updateService.CheckForUpdatesAsync();
-            if (update is null)
-            {
-                UpdateCheckLog.Write("No se encontró una actualización disponible.");
-                SetNoUpdatesStatus(manual);
-                return;
-            }
-
-            availableUpdate = update;
-            CheckUpdatesButton.Content = "Instalar actualización";
-            UpdateStatusText.Text =
-                $"Está disponible la versión {update.TargetFullRelease.Version}.";
-            UpdateCheckLog.Write($"Se encontró la versión {update.TargetFullRelease.Version}.");
-
-            if (manual)
-            {
-                await OfferUpdateInstallAsync(update);
-            }
-        }
-        catch (Exception exception)
-        {
-            availableUpdate = null;
-            CheckUpdatesButton.Content = "Buscar actualizaciones";
-            UpdateCheckLog.Write(
-                "No se encontró actualización; no se pudo consultar el origen de GitHub.",
-                exception);
-            SetNoUpdatesStatus(manual);
-        }
-        finally
-        {
-            updateCheckInProgress = false;
-            CheckUpdatesButton.IsEnabled = true;
-        }
-    }
-
-    private async Task OfferUpdateInstallAsync(UpdateInfo update)
-    {
-        var version = update.TargetFullRelease.Version.ToString();
-        var result = System.Windows.MessageBox.Show(
-            this,
-            $"Está disponible la versión {version}. ¿Instalarla ahora y reiniciar la aplicación? " +
-            "La transmisión actual de cámara y audio se interrumpirá.",
-            "Actualización disponible",
-            System.Windows.MessageBoxButton.YesNo,
-            System.Windows.MessageBoxImage.Information);
-
-        if (result != System.Windows.MessageBoxResult.Yes)
-        {
-            UpdateStatusText.Text =
-                $"La versión {version} está disponible. Pulsa «Instalar actualización» cuando quieras aplicarla.";
-            UpdateCheckLog.Write($"El usuario pospuso la instalación de la versión {version}.");
-            return;
-        }
-
-        UpdateStatusText.Text = $"Descargando la versión {version}...";
-        try
-        {
-            await updateService.DownloadUpdatesAsync(update);
-            UpdateCheckLog.Write($"Se descargó la versión {version}; se reiniciará para aplicarla.");
-            updateService.ApplyUpdatesAndRestart(update);
-        }
-        catch (Exception exception)
-        {
-            UpdateCheckLog.Write($"No se pudo descargar o aplicar la versión {version}.", exception);
-            UpdateStatusText.Text = "No se pudo completar la actualización. Inténtalo de nuevo más tarde.";
-        }
-    }
-
-    private void SetNoUpdatesStatus(bool manual)
-    {
-        if (manual)
-        {
-            UpdateStatusText.Text = "No hay actualizaciones disponibles.";
+            app.NotifyUpdateAvailable(update);
         }
     }
 

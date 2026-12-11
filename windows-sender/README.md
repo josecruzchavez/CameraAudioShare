@@ -13,17 +13,22 @@ de inicio automático ejecuta la aplicación oculta al iniciar sesión.
 
 ## Ejecutar
 
-Requiere .NET 10 SDK y Windows:
+Requiere .NET 8 SDK y Windows:
 
 ```powershell
 dotnet run --project ShareCameraAudioSender.csproj
 ```
 
-## Preparar el instalador Velopack para publicar
+## Preparar el ejecutable para publicar
 
-Consulta [`docs/releasing.md`](../docs/releasing.md) para el flujo completo de
-la Release conjunta, los assets que se suben desde Mac y el canal de
-actualización de Velopack.
+Consulta [`docs/releasing.md`](../docs/releasing.md) para el flujo de
+publicación conjunta. El emisor se distribuye como un único ejecutable portable.
+Comprueba si hay una versión más reciente al iniciarse cuando ya pasaron 72
+horas desde la última consulta y, mientras permanece abierto, cada 72 horas.
+Cuando encuentra una versión nueva muestra un aviso con el enlace a GitHub
+Releases. La descarga e instalación siguen siendo manuales; no instala ni
+reemplaza actualizaciones automáticamente.
+La versión instalada también aparece en la pestaña «Acerca de».
 
 Desde PowerShell, ejecuta:
 
@@ -31,24 +36,14 @@ Desde PowerShell, ejecuta:
 .\publish-windows.ps1 -Version 1.0.0
 ```
 
-El script genera el ejecutable autónomo
-`publish\<versión>\GDW_Camera_Audio_Share.exe` como archivo de trabajo para
-empaquetar. Los archivos que se publican están en `releases\<versión>`:
-incluyen el instalador Velopack y los paquetes/metadatos que necesita para
-actualizar; no incluyen el EXE ni el paquete portátil. Publica esos artefactos
-de Velopack en la GitHub Release correspondiente.
-
-Solo las instalaciones hechas con el instalador Velopack muestran el botón de
-actualizaciones y buscan nuevas versiones silenciosamente al iniciar. Los
-resultados se registran en
-`%AppData%\GDW\ShareCameraAudio\logs\updates.log`. En «Acerca de» se pueden
-comprobar manualmente; si no se puede consultar el repositorio o ocurre un
-error, muestra «No hay actualizaciones disponibles» y registra el motivo. Los
-paquetes MSIX no muestran este botón y siguen el canal de actualización de
-Microsoft Store.
-Para esta búsqueda el repositorio debe ofrecer Releases públicos en
-`https://github.com/josecruzchavez/CameraAudioShare`. No se incluye ningún token
-privado en la aplicación.
+El script compila un ejecutable autocontenido en
+`publish\<versión>\GDW_Camera_Audio_Share.exe` y copia el archivo final a
+`releases\<versión>\GDW-CameraAudioShare-Windows-x64.exe`. Esa carpeta debe
+contener únicamente ese EXE; se publica como el único asset de Windows en la
+GitHub Release. El usuario lo ejecuta directamente y descarga manualmente una
+nueva versión cuando se publica. No se genera un instalador ni un paquete de
+actualización. La app registra los errores de consulta en
+`%AppData%\GDW\ShareCameraAudio\logs\updates.log`.
 
 La app enumera cámaras mediante OpenCvSharp y obtiene sus nombres desde
 DirectShow; los micrófonos se enumeran como dispositivos de captura WASAPI.

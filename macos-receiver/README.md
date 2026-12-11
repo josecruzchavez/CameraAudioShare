@@ -6,7 +6,7 @@ recibir medios y publicarlos como cámara virtual y micrófono virtual.
 ## Construir y ejecutar
 
 Requiere Swift 6, Xcode y macOS 13 o posterior. El comando predeterminado
-genera una compilación de desarrollo:
+genera la app y un `.pkg` de desarrollo sin firma de distribución:
 
 ```sh
 sh package-app.sh
@@ -22,8 +22,9 @@ notarización para distribuir la app fuera de Xcode.
 
 ### Firmar y notarizar para distribución
 
-Para reunir el ZIP notarizado con los paquetes de Windows en una única GitHub
-Release, consulta [`docs/releasing.md`](../docs/releasing.md).
+Para crear el instalador `.pkg` firmado y notarizado que se publica junto al
+ejecutable portable de Windows, consulta
+[`docs/releasing.md`](../docs/releasing.md).
 
 En Xcode, crea una identidad **Developer ID Application** para el equipo. Luego
 crea e instala perfiles de aprovisionamiento **Developer ID** para el App ID
@@ -50,10 +51,11 @@ NOTARY_PROFILE=GDWShareCameraAudio \
 sh package-app.sh
 ```
 
-El modo `developer-id` firma con Hardened Runtime, envía el ZIP a Apple para
-notarización, espera el resultado, adjunta el ticket a la app y vuelve a crear
-el ZIP con el ticket incluido. El paquete no se considera listo si notarización,
-validación del ticket o evaluación de Gatekeeper fallan.
+El modo `developer-id` firma la app y sus componentes, los envía a Apple para
+notarización y después crea un `.pkg` firmado con Developer ID Installer que
+instala la app en `/Applications` y el controlador de micrófono en
+`/Library/Audio/Plug-Ins/HAL`. El `.pkg` también se notariza y valida con
+Gatekeeper. El proceso falla si alguna firma, notarización o validación no pasa.
 
 La app que genera el script está en `build/GDW-CameraAudioShare.app`; no la
 uses para activar la extensión. macOS solo permite solicitar la activación
@@ -108,8 +110,13 @@ extensión es el prefijo de equipo seguido del Bundle ID completo de la
 extensión, y queda bajo el prefijo del App Group como requiere CoreMediaIO.
 
 El micrófono virtual es un dispositivo HAL independiente que publica el audio
-PCM mono de 48 kHz y 16 bits recibido desde Windows. El paquete incluye el
-controlador; instálalo después de copiar la app a `/Applications`:
+PCM mono de 48 kHz y 16 bits recibido desde Windows. El instalador `.pkg` de la
+release coloca tanto la app como el controlador en sus ubicaciones del sistema.
+macOS puede pedir autorización para activar la cámara virtual. Reinicia Core
+Audio o la Mac para que el micrófono aparezca en las aplicaciones.
+
+Si instalas una compilación manual copiando la app a `/Applications`, instala
+el controlador del micrófono por separado:
 
 ```sh
 sh install-virtual-microphone.sh

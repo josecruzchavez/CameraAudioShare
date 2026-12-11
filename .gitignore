@@ -27,6 +27,8 @@ macos-receiver/build/
 
 # Generated application packages
 macos-receiver/GDW-ShareCameraAudio-macOS.zip
+macos-receiver/GDW-CameraAudioShare-macOS.zip
+macos-receiver/GDW-CameraAudioShare-macOS.pkg
 windows-sender/GDW-ShareCameraAudio-win-x64.zip
 windows-sender/releases/
 

@@ -4,6 +4,7 @@ set -eu
 swift build -c release
 BIN_DIR="$(swift build -c release --show-bin-path)"
 VIRTUAL_MICROPHONE_BUILD="build/VirtualMicrophone"
+rm -rf "$VIRTUAL_MICROPHONE_BUILD"
 cmake -S VirtualMicrophone -B "$VIRTUAL_MICROPHONE_BUILD" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$VIRTUAL_MICROPHONE_BUILD" --config Release
 VIRTUAL_MICROPHONE_PATH="$VIRTUAL_MICROPHONE_BUILD/GDWVirtualMicrophone.driver"
@@ -163,17 +164,59 @@ else
     codesign --force --deep --sign - "$APP_DIR"
 fi
 
-ZIP_PATH="GDW-CameraAudioShare-macOS.zip"
-rm -f "$ZIP_PATH"
-ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
-
 if [ "$SIGNING_MODE" = "developer-id" ]; then
-    xcrun notarytool submit "$ZIP_PATH" \
+    APP_NOTARIZATION_ZIP="build/GDW-CameraAudioShare-app-notarization.zip"
+    rm -f "$APP_NOTARIZATION_ZIP"
+    ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$APP_NOTARIZATION_ZIP"
+    xcrun notarytool submit "$APP_NOTARIZATION_ZIP" \
         --keychain-profile "$NOTARY_PROFILE" \
         --wait
     xcrun stapler staple "$APP_DIR"
     xcrun stapler validate "$APP_DIR"
     spctl --assess --type execute --verbose=4 "$APP_DIR"
-    rm -f "$ZIP_PATH"
-    ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
+    rm -f "$APP_NOTARIZATION_ZIP"
 fi
+
+APP_VERSION="$(/usr/libexec/PlistBuddy \
+    -c 'Print :CFBundleShortVersionString' \
+    "$APP_DIR/Contents/Info.plist")"
+PKG_ROOT="build/GDW-CameraAudioShare-pkgroot"
+UNSIGNED_PKG="build/GDW-CameraAudioShare-unsigned.pkg"
+PKG_PATH="GDW-CameraAudioShare-macOS.pkg"
+INSTALLER_SIGNING_IDENTITY="${INSTALLER_SIGNING_IDENTITY:-Developer ID Installer}"
+
+rm -rf "$PKG_ROOT" "$UNSIGNED_PKG" "$PKG_PATH"
+mkdir -p \
+    "$PKG_ROOT/Applications" \
+    "$PKG_ROOT/Library/Audio/Plug-Ins/HAL"
+ditto "$APP_DIR" "$PKG_ROOT/Applications/GDW-CameraAudioShare.app"
+ditto \
+    "$APP_DIR/Contents/Resources/GDWVirtualMicrophone.driver" \
+    "$PKG_ROOT/Library/Audio/Plug-Ins/HAL/GDWVirtualMicrophone.driver"
+
+pkgbuild \
+    --root "$PKG_ROOT" \
+    --identifier "com.gdw.sharecameraaudio.installer" \
+    --version "$APP_VERSION" \
+    --install-location "/" \
+    --ownership recommended \
+    "$UNSIGNED_PKG"
+
+if [ "$SIGNING_MODE" = "developer-id" ]; then
+    productsign \
+        --sign "$INSTALLER_SIGNING_IDENTITY" \
+        --timestamp \
+        "$UNSIGNED_PKG" \
+        "$PKG_PATH"
+    xcrun notarytool submit "$PKG_PATH" \
+        --keychain-profile "$NOTARY_PROFILE" \
+        --wait
+    xcrun stapler staple "$PKG_PATH"
+    xcrun stapler validate "$PKG_PATH"
+    pkgutil --check-signature "$PKG_PATH"
+    spctl --assess --type install --verbose=4 "$PKG_PATH"
+else
+    mv "$UNSIGNED_PKG" "$PKG_PATH"
+fi
+
+rm -rf "$PKG_ROOT" "$UNSIGNED_PKG"
