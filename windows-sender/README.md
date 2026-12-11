@@ -11,13 +11,30 @@ virtual. El audio continúa por separado. Al cerrar la ventana permanece
 en el área de notificación; desde allí se puede volver a abrir o salir. La opción
 de inicio automático ejecuta la aplicación oculta al iniciar sesión.
 
-## Ejecutar
+## Ejecutar desde código
 
 Requiere .NET 8 SDK y Windows:
 
 ```powershell
 dotnet run --project ShareCameraAudioSender.csproj
 ```
+
+## Usar el ejecutable portable
+
+Descarga el EXE desde la [GitHub Release oficial](https://github.com/josecruzchavez/CameraAudioShare/releases)
+y guárdalo en una carpeta permanente de tu usuario, por ejemplo
+`%LOCALAPPDATA%\Programs\GDW-CameraAudioShare`. No requiere instalación ni una
+carpeta protegida como `Program Files`; puedes crear un acceso directo al EXE.
+Tus preferencias se guardan por separado en `%AppData%`.
+
+Para actualizar, sal completamente desde el icono del área de notificación,
+descarga el EXE nuevo desde la release oficial y reemplaza el anterior en esa
+misma carpeta. Windows puede mostrar SmartScreen porque el EXE no tiene firma
+de código; verifica que lo descargaste desde la release oficial.
+La opción de inicio automático se guarda en el registro de tu usuario de
+Windows, no dentro del EXE. Configúrala después de elegir la carpeta definitiva;
+si mueves el archivo más adelante, ejecútalo una vez desde la nueva ubicación
+para actualizar la ruta de inicio.
 
 ## Preparar el ejecutable para publicar
 

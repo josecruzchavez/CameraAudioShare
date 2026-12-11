@@ -77,6 +77,15 @@ available features depend on your hardware, network, and apps.
 
 Download the portable Windows executable and macOS `.pkg` installer from
 [GitHub Releases](https://github.com/josecruzchavez/CameraAudioShare/releases).
+On Windows, keep the EXE in a permanent folder in your user profile, such as
+`%LOCALAPPDATA%\Programs\GDW-CameraAudioShare`, and run it from there. To
+update, exit the app from the notification-area icon and replace the EXE with
+the new file from the official release. Your settings remain in `%AppData%`;
+only download or run the executable from the official release.
+If you enable automatic startup, first keep the EXE in its permanent folder
+and then enable the option in the app. Windows stores that preference in your
+user registry. If you later move the EXE, launch it once from the new location
+to refresh the startup path.
 On Mac, the `.pkg` installs the app and virtual microphone driver; macOS may
 ask you to authorize activation of the virtual camera. See the
 [receiver guide](macos-receiver/README.md). To build the packages or publish a

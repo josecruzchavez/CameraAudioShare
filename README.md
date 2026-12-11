@@ -77,6 +77,16 @@ disponibles dependen del hardware, la red y las aplicaciones utilizadas.
 
 Descarga el ejecutable portable de Windows y el instalador `.pkg` de macOS desde
 [GitHub Releases](https://github.com/josecruzchavez/CameraAudioShare/releases).
+En Windows, guarda el EXE en una carpeta permanente de tu usuario, por ejemplo
+`%LOCALAPPDATA%\Programs\GDW-CameraAudioShare`, y ejecútalo desde allí. Para
+actualizarlo, sal de la aplicación desde el icono del área de notificación y
+reemplaza el EXE por el nuevo descargado de la release oficial. Tus ajustes se
+conservan en `%AppData%`; no guardes ni ejecutes el archivo desde una fuente no
+oficial.
+Si activarás el inicio automático, deja primero el EXE en su carpeta definitiva
+y habilita la opción desde la aplicación. Windows guarda esa opción en el
+registro de tu usuario. Si luego mueves el EXE, ejecútalo una vez desde la nueva
+ubicación para actualizar la ruta de inicio.
 En Mac, el `.pkg` instala la aplicación y el controlador del micrófono virtual;
 macOS puede pedir autorización para activar la cámara virtual. Consulta la
 [guía del receptor](macos-receiver/README.md). Para compilar los paquetes o
