@@ -1,0 +1,75 @@
+name: Build Microsoft Store package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-store-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Set MSIX package version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$project = Get-Content -Raw windows-sender/ShareCameraAudioSender.csproj
+          $version = $project.Project.PropertyGroup |
+            ForEach-Object { $_.Version } |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            Select-Object -First 1
+
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "ShareCameraAudioSender.csproj must define a stable SemVer Version."
+          }
+
+          $manifestPath = "windows-sender/store-package/Package.appxmanifest"
+          [xml]$manifest = Get-Content -Raw $manifestPath
+          $manifest.Package.Identity.Version = "$version.0"
+          $manifest.Save((Resolve-Path $manifestPath).Path)
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build .msixupload for Partner Center
+        id: package
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $packageDirectory = Join-Path $env:RUNNER_TEMP "GDWCameraAudioSender-AppPackages"
+          New-Item -ItemType Directory -Force -Path $packageDirectory | Out-Null
+
+          & msbuild windows-sender/store-package/GDWCameraAudioSender.Package.wapproj `
+            /restore `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:UapAppxPackageBuildMode=CI `
+            /p:AppxBundle=Never `
+            /p:AppxPackageSigningEnabled=false `
+            "/p:AppxPackageDir=$packageDirectory\"
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+          $packages = @(Get-ChildItem -Path $packageDirectory -Filter "*.msixupload" -Recurse -File)
+          if ($packages.Count -ne 1) {
+            throw "Expected one .msixupload file; found $($packages.Count)."
+          }
+
+          "path=$($packages[0].FullName)" >> $env:GITHUB_OUTPUT
+          "Created Microsoft Store package for version $env:APP_VERSION." >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-store-msixupload-${{ steps.version.outputs.version }}
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14

@@ -31,6 +31,7 @@ macos-receiver/GDW-CameraAudioShare-macOS.zip
 macos-receiver/GDW-CameraAudioShare-macOS.pkg
 windows-sender/GDW-ShareCameraAudio-win-x64.zip
 windows-sender/releases/
+windows-sender/store-package/AppPackages/
 
 # IDE and editor files
 .idea/

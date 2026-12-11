@@ -159,7 +159,14 @@ Windows puede mostrar un aviso de editor desconocido o SmartScreen; las notas de
 la Release deben dejar claro que el ejecutable oficial se descarga desde este
 repositorio.
 
-La versión de Store usa un canal separado. El `.msixupload` se genera para
-Partner Center y se presenta allí; Microsoft Store firma el paquete de
-distribución. La app instalada desde MSIX/Store usa el canal de actualización
-de Microsoft Store.
+La versión de Store usa un canal separado. Ejecuta manualmente el workflow
+**Build Microsoft Store package** desde **Actions** para generar el `.msixupload`
+y descarga el artifact `windows-store-msixupload-*` desde la ejecución. Extrae
+el `.msixupload` y súbelo en la sección **Packages** de Partner Center. Este
+archivo no se adjunta a la GitHub Release; Microsoft Store firma el paquete de
+distribución y administra las actualizaciones de la app instalada desde Store.
+
+El proyecto MSIX usa la identidad reservada en Partner Center:
+`JosCruzChvez.GDWCameraAudioSender`. El workflow crea un paquete x64 sin firma
+local, con versión derivada de `Version` en el proyecto Windows; Partner Center
+lo firma al distribuirlo.
