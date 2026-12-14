@@ -115,6 +115,10 @@ feed through working virtual camera and microphone devices. They are
 independent, so each app can select either or both. Video requires the camera
 preview to be active; audio is transmitted independently.
 
+Audio and video playback stays synchronized on the Mac receiver; the camera
+and microphone remain independent devices, and audio can continue when the
+video preview is off.
+
 If audio stops during a session, the **Restart audio** button in Windows
 reopens microphone capture without restarting the camera. Windows audio and
 video diagnostic counters roll over after 999.

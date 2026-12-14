@@ -115,6 +115,10 @@ la señal mediante una cámara virtual y un micrófono virtual funcionales. Son
 dispositivos independientes: cada aplicación puede seleccionar uno o ambos. El
 video requiere que la vista previa de cámara esté activa; el audio se transmite
 de forma independiente.
+La reproducción de audio y video se mantiene sincronizada en el receptor Mac;
+la cámara y el micrófono siguen siendo dispositivos independientes y el audio
+puede continuar cuando la vista previa de video está apagada.
+
 Si el audio deja de escucharse durante una sesión, el botón «Reiniciar audio» en
 Windows vuelve a abrir la captura del micrófono sin reiniciar la cámara. Los
 contadores de audio y video del diagnóstico de Windows vuelven a cero después
